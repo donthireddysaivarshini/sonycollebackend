@@ -17,6 +17,7 @@ from reports.models import Invoice
 from reports.services import (
     export_orders_to_excel,
     generate_invoice_pdf,
+    generate_combined_invoices_pdf,
     get_or_create_invoice_for_order,
 )
 
@@ -213,11 +214,11 @@ class ExcelOrderExportTests(ReportsBaseTestCase):
         row2 = [cell.value for cell in ws[2]]
         self.assertEqual(row2[0], self.order.order_number)
         self.assertEqual(row2[2], 'Ananya Sharma')
-        self.assertEqual(row2[9], 'YES')  # Has feeding items
-        self.assertEqual(row2[10], 1)     # Feeding count = 1
-        self.assertEqual(row2[11], 1)     # Non-feeding count = 1
-        self.assertEqual(row2[12], 2)     # Total items = 2
-        self.assertEqual(row2[17], 2998.0) # Grand Total
+        self.assertEqual(row2[14], 'YES')  # Has feeding items
+        self.assertEqual(row2[15], 1)     # Feeding count = 1
+        self.assertEqual(row2[16], 1)     # Non-feeding count = 1
+        self.assertEqual(row2[17], 2)     # Total items = 2
+        self.assertEqual(row2[21], 2998.0) # Grand Total
 
 
 class AdminInvoiceAndOrderExportActionTests(ReportsBaseTestCase):
@@ -249,3 +250,131 @@ class AdminInvoiceAndOrderExportActionTests(ReportsBaseTestCase):
         self.assertEqual(admin_instance.customer_name(invoice), 'Ananya Sharma')
         self.assertEqual(admin_instance.grand_total_display(invoice), '₹2998.00')
         self.assertIn('Download PDF', admin_instance.download_pdf_link(invoice))
+
+
+class BulkCombinedInvoiceTests(ReportsBaseTestCase):
+    def setUp(self):
+        super().setUp()
+        self.staff_user = User.objects.create_user(
+            email='admin.staff@example.com',
+            first_name='Admin',
+            last_name='Staff',
+            password='StaffPassword123!',
+            is_staff=True,
+        )
+
+        # Setup second paid order
+        self.order_2 = Order.objects.create(
+            user=self.other_user,
+            first_name='Kavitha',
+            last_name='Patel',
+            phone='9876543210',
+            email='kavitha.patel@example.com',
+            shipping_address='Villa 12, Palm Meadows',
+            city='Bengaluru',
+            state='Karnataka',
+            zip_code='560066',
+            subtotal=Decimal('1499.00'),
+            shipping_fee=Decimal('0.00'),
+            discount=Decimal('0.00'),
+            total_amount=Decimal('1499.00'),
+            payment_method='razorpay',
+            payment_status='Paid',
+            order_status='Processing',
+        )
+        OrderItem.objects.create(
+            order=self.order_2,
+            product=self.product,
+            product_name=self.product.title,
+            product_sku=self.variant_non_feeding.sku,
+            clothing_type='Non-Feeding',
+            color='Royal Indigo',
+            size='L',
+            unit_price=Decimal('1499.00'),
+            quantity=1,
+            line_total=Decimal('1499.00'),
+        )
+
+        # Setup cancelled order
+        self.order_cancelled = Order.objects.create(
+            user=self.user,
+            first_name='Ananya',
+            last_name='Sharma',
+            phone='9876501234',
+            email='ananya.sharma@example.com',
+            shipping_address='Flat 301',
+            city='Hyderabad',
+            state='Telangana',
+            zip_code='500072',
+            subtotal=Decimal('1499.00'),
+            shipping_fee=Decimal('0.00'),
+            total_amount=Decimal('1499.00'),
+            payment_method='razorpay',
+            payment_status='Refunded',
+            order_status='Cancelled',
+        )
+
+    def test_generate_combined_invoices_pdf_success(self):
+        orders = [self.order, self.order_2]
+        pdf_bytes, eligible, skipped = generate_combined_invoices_pdf(orders)
+        self.assertTrue(pdf_bytes.startswith(b'%PDF-'))
+        self.assertEqual(len(eligible), 2)
+        self.assertEqual(len(skipped), 0)
+        self.assertIn(self.order.order_number, eligible)
+        self.assertIn(self.order_2.order_number, eligible)
+
+    def test_generate_combined_invoices_pdf_skips_ineligible(self):
+        orders = [self.order, self.order_cancelled]
+        pdf_bytes, eligible, skipped = generate_combined_invoices_pdf(orders)
+        self.assertTrue(pdf_bytes.startswith(b'%PDF-'))
+        self.assertEqual(len(eligible), 1)
+        self.assertEqual(eligible[0], self.order.order_number)
+        self.assertEqual(len(skipped), 1)
+        self.assertIn(self.order_cancelled.order_number, skipped[0])
+
+    def test_generate_combined_invoices_pdf_all_ineligible(self):
+        orders = [self.order_cancelled]
+        pdf_bytes, eligible, skipped = generate_combined_invoices_pdf(orders)
+        self.assertEqual(pdf_bytes, b'')
+        self.assertEqual(eligible, [])
+        self.assertEqual(len(skipped), 1)
+
+    def test_order_admin_download_combined_invoices_action(self):
+        admin_instance = OrderAdmin(Order, site)
+        request = RequestFactory().post('/admin/orders/order/')
+        request.user = self.staff_user
+
+        response = admin_instance.download_combined_invoices(
+            request,
+            Order.objects.filter(id__in=[self.order.id, self.order_2.id]),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertIn('attachment', response['Content-Disposition'])
+        self.assertIn('combined_invoices_', response['Content-Disposition'])
+        self.assertTrue(response.content.startswith(b'%PDF-'))
+
+    def test_bulk_order_invoice_api_view_staff_success(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse('orders:bulk_order_invoice')
+        payload = {'order_numbers': [self.order.order_number, self.order_2.order_number]}
+        response = self.client.post(url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertIn('combined_invoices_', response['Content-Disposition'])
+        self.assertEqual(response['X-Eligible-Orders-Count'], '2')
+
+    def test_bulk_order_invoice_api_view_forbidden_for_regular_customer(self):
+        self.client.force_authenticate(user=self.user)
+        url = reverse('orders:bulk_order_invoice')
+        payload = {'order_numbers': [self.order.order_number]}
+        response = self.client.post(url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_bulk_order_invoice_api_view_ineligible_orders(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse('orders:bulk_order_invoice')
+        payload = {'order_numbers': [self.order_cancelled.order_number]}
+        response = self.client.post(url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('None of the selected orders are eligible', response.data['error'])

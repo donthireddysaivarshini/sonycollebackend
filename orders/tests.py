@@ -13,6 +13,7 @@ from accounts.models import SavedAddress
 from catalog.models import Category, Color, Product, ProductVariant, SiteConfig, Size
 from cart.models import Cart, CartItem, StockReservation
 from orders.admin import (
+    ExchangeAddressAdmin,
     ExchangeRequestAdmin,
     FeedingOrderAdmin,
     NonFeedingOrderAdmin,
@@ -21,6 +22,7 @@ from orders.admin import (
     ReturnRequestAdmin,
 )
 from orders.models import (
+    ExchangeAddress,
     ExchangeRequest,
     FeedingOrder,
     NonFeedingOrder,
@@ -113,23 +115,23 @@ class OrdersBaseTestCase(TestCase):
 
 class OrderNumberGeneratorTests(OrdersBaseTestCase):
     def test_order_number_format_and_uniqueness(self):
-        num1 = generate_order_number()
-        num2 = generate_order_number()
+        # 1. Product SKU with hyphens (e.g. SFK-PTY-27)
+        sku_order = generate_order_number(prefix_sku="SFK-PTY-27")
+        self.assertTrue(sku_order.startswith("SFK-PTY-27-"))
+        # Random suffix of 5 characters after last hyphen
+        parts = sku_order.split("-")
+        random_suffix = parts[-1]
+        self.assertEqual(len(random_suffix), 5)
+        self.assertEqual(sku_order, f"SFK-PTY-27-{random_suffix}")
 
-        # Check prefix
-        self.assertTrue(num1.startswith("SFK-"))
-        self.assertTrue(num2.startswith("SFK-"))
+        # 2. Fallback prefix when no SKU passed
+        default_order = generate_order_number()
+        self.assertTrue(default_order.startswith("SFK-"))
+        self.assertEqual(len(default_order.split("-")[-1]), 5)
 
-        # Check year-month format
-        yymm = timezone.now().strftime("%y%m")
-        self.assertIn(f"SFK-{yymm}-", num1)
-        self.assertIn(f"SFK-{yymm}-", num2)
-
-        # Total length: SFK (3) + '-' (1) + YYMM (4) + '-' (1) + XXXX (4) = 13
-        self.assertEqual(len(num1), 13)
-        self.assertEqual(len(num2), 13)
-
-        # Unique non-sequential check
+        # 3. Uniqueness check
+        num1 = generate_order_number(prefix_sku="SFK-PTY-27")
+        num2 = generate_order_number(prefix_sku="SFK-PTY-27")
         self.assertNotEqual(num1, num2)
 
 
@@ -838,6 +840,168 @@ class CouponAndExchangeValidationTests(OrdersBaseTestCase):
         self.assertEqual(order.total_amount, Decimal('1358.10'))
         self.coupon_pct.refresh_from_db()
         self.assertEqual(self.coupon_pct.uses_count, 1)
+
+
+class ExchangeAddressAndApprovalWorkflowTests(OrdersBaseTestCase):
+    def setUp(self):
+        super().setUp()
+        self.staff_user = User.objects.create_user(
+            email='boutique.admin@example.com',
+            first_name='Boutique',
+            last_name='Admin',
+            password='AdminPassword123!',
+            is_staff=True,
+        )
+
+        # Setup vendor return address
+        self.address = ExchangeAddress.objects.create(
+            label='Hyderabad Central Warehouse',
+            recipient_name='Sony Collections Return Cell',
+            address_line1='Plot 42, Road No 10',
+            address_line2='Industrial Area',
+            area_locality='Kukatpally',
+            city='Hyderabad',
+            state='Telangana',
+            pincode='500072',
+            contact_phone='7093135162',
+            additional_instructions='Please write Exchange Code visibly on outer carton.',
+            is_active=True,
+        )
+
+        # Delivered order with order item
+        self.order = Order.objects.create(
+            user=self.user,
+            first_name='Priya',
+            last_name='Reddy',
+            phone='9876543210',
+            email='priya.reddy@example.com',
+            shipping_address='House 102, Gachibowli',
+            city='Hyderabad',
+            state='Telangana',
+            zip_code='500032',
+            subtotal=Decimal('1399.00'),
+            total_amount=Decimal('1399.00'),
+            payment_method='razorpay',
+            payment_status='Paid',
+            order_status='Delivered',
+        )
+        self.order_item = OrderItem.objects.create(
+            order=self.order,
+            product=self.product,
+            product_name=self.product.title,
+            product_sku=self.variant_feeding.sku,
+            clothing_type='Feeding',
+            color='Royal Indigo',
+            size='M',
+            unit_price=Decimal('1399.00'),
+            quantity=1,
+            line_total=Decimal('1399.00'),
+        )
+
+        # Customer creates exchange request
+        self.exchange = ExchangeRequest.objects.create(
+            order=self.order,
+            item=self.order_item,
+            user=self.user,
+            reason='damaged',
+            status=ExchangeRequest.STATUS_REQUESTED,
+        )
+
+    def test_exchange_address_creation_and_formatting(self):
+        self.assertEqual(self.address.label, 'Hyderabad Central Warehouse')
+        self.assertIn('Kukatpally', self.address.formatted_address)
+        self.assertIn('500072', self.address.formatted_address)
+        self.assertTrue(self.address.is_active)
+
+    def test_approve_exchange_captures_authoritative_snapshot(self):
+        admin_instance = ExchangeRequestAdmin(ExchangeRequest, site)
+        request = RequestFactory().post('/admin/orders/exchangerequest/')
+        request.user = self.staff_user
+
+        # Admin assigns return address and sets status to Approved
+        self.exchange.exchange_address = self.address
+        self.exchange.status = ExchangeRequest.STATUS_APPROVED
+        admin_instance.save_model(request, self.exchange, None, True)
+
+        self.exchange.refresh_from_db()
+        self.assertEqual(self.exchange.status, ExchangeRequest.STATUS_APPROVED)
+        self.assertTrue(self.exchange.exchange_code.startswith('EXC-'))
+        self.assertEqual(self.exchange.return_address_label, 'Hyderabad Central Warehouse')
+        self.assertEqual(self.exchange.return_recipient_name, 'Sony Collections Return Cell')
+        self.assertEqual(self.exchange.return_contact_phone, '7093135162')
+        self.assertIn('Kukatpally', self.exchange.return_full_address)
+        self.assertEqual(self.exchange.approved_by, self.staff_user)
+        self.assertIsNotNone(self.exchange.approved_at)
+
+    def test_modifying_original_address_does_not_mutate_snapshot(self):
+        # 1. Approve with original address
+        self.exchange.capture_address_snapshot(self.address, approved_by_user=self.staff_user)
+        self.exchange.status = ExchangeRequest.STATUS_APPROVED
+        self.exchange.save()
+
+        original_snapshot = self.exchange.return_full_address
+
+        # 2. Vendor address changes afterwards
+        self.address.address_line1 = 'Brand New Warehouse Location 999'
+        self.address.city = 'Secunderabad'
+        self.address.pincode = '500003'
+        self.address.save()
+
+        # 3. Customer exchange must retain original approved snapshot
+        self.exchange.refresh_from_db()
+        self.assertEqual(self.exchange.return_full_address, original_snapshot)
+        self.assertIn('Kukatpally', self.exchange.return_full_address)
+        self.assertNotIn('Secunderabad', self.exchange.return_full_address)
+
+    def test_cannot_delete_address_assigned_to_approved_exchange(self):
+        self.exchange.capture_address_snapshot(self.address, approved_by_user=self.staff_user)
+        self.exchange.status = ExchangeRequest.STATUS_APPROVED
+        self.exchange.save()
+
+        admin_instance = ExchangeAddressAdmin(ExchangeAddress, site)
+        request = RequestFactory().get('/admin/orders/exchangeaddress/')
+        request.user = self.staff_user
+
+        # has_delete_permission returns False
+        self.assertFalse(admin_instance.has_delete_permission(request, self.address))
+
+        # delete_model leaves record intact
+        admin_instance.delete_model(request, self.address)
+        self.assertTrue(ExchangeAddress.objects.filter(id=self.address.id).exists())
+
+    def test_customer_exchange_api_includes_return_address_only_when_approved(self):
+        self.client.force_authenticate(user=self.user)
+        url = reverse('orders:customer_exchanges')
+
+        # When status is Requested: no return address exposed
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        item = res.data[0]
+        self.assertEqual(item['status'], 'Requested')
+        self.assertFalse(item['has_return_address'])
+        self.assertEqual(item['return_full_address'], '')
+
+        # When Approved with address snapshot:
+        self.exchange.capture_address_snapshot(self.address, approved_by_user=self.staff_user)
+        self.exchange.status = ExchangeRequest.STATUS_APPROVED
+        self.exchange.exchange_code = 'EXC-TEST999'
+        self.exchange.save()
+
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        item = res.data[0]
+        self.assertEqual(item['status'], 'Approved')
+        self.assertTrue(item['has_return_address'])
+        self.assertEqual(item['return_recipient_name'], 'Sony Collections Return Cell')
+        self.assertIn('Kukatpally', item['return_full_address'])
+        self.assertEqual(item['return_contact_phone'], '7093135162')
+
+    def test_customer_cannot_see_other_customer_exchange(self):
+        self.client.force_authenticate(user=self.other_user)
+        url = reverse('orders:customer_exchanges')
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 0)
 
 
 

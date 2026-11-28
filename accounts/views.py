@@ -149,35 +149,24 @@ class GoogleAuthView(APIView):
 
 class LoginView(APIView):
     """
-    Standard email & password login.
+    Dual Phone / Email & password login.
     Returns SimpleJWT token pair and customer profile.
     """
 
     permission_classes = [AllowAny]
 
     def post(self, request):
-        email = request.data.get('email', '').strip().lower()
+        identifier = (request.data.get('phone') or request.data.get('email') or request.data.get('username') or '').strip()
         password = request.data.get('password', '')
-        if not email or not password:
+        if not identifier or not password:
             return Response(
-                {"error": "Both email and password are required."},
+                {"error": "Phone number or email and password are required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        user = authenticate(request, username=email, password=password)
+        user = authenticate(request, username=identifier, password=password)
         if not user:
-            existing = User.objects.filter(email=email).first()
-            if not existing:
-                return Response(
-                    {"error": "No account found with this email. Please check your email or create an account."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
-            if existing.google_sub and not existing.has_usable_password():
-                return Response(
-                    {"error": "This account was registered via Google Sign-In. Please click 'Continue with Google'."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
             return Response(
-                {"error": "Invalid email or password. Please check your password and try again."},
+                {"error": "Invalid credentials. Please check your phone number or email and password."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
         if not user.is_active:
@@ -198,21 +187,40 @@ class LoginView(APIView):
 
 class RegisterView(APIView):
     """
-    Customer registration with email, password, name, and optional phone.
+    Customer registration with mandatory phone, optional email, password, and name.
     Returns SimpleJWT token pair and newly created customer profile.
     """
 
     permission_classes = [AllowAny]
 
     def post(self, request):
-        email = request.data.get('email', '').strip().lower()
+        phone = request.data.get('phone', '').strip()
+        email = request.data.get('email', '').strip().lower() or None
         password = request.data.get('password', '')
         name = request.data.get('name', '').strip() or request.data.get('first_name', '').strip()
-        phone = request.data.get('phone', '').strip()
 
-        if not email or not password:
+        # Phone is mandatory
+        if not phone:
             return Response(
-                {"error": "Email and password are required."},
+                {"error": "Phone number is mandatory."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate 10-digit Indian phone number
+        phone_digits = ''.join(c for c in phone if c.isdigit())
+        if len(phone_digits) == 10 and phone_digits[0] in '6789':
+            clean_phone = phone_digits
+        elif len(phone_digits) == 12 and phone_digits.startswith('91') and phone_digits[2] in '6789':
+            clean_phone = phone_digits[2:]
+        else:
+            return Response(
+                {"error": "Please enter a valid 10-digit Indian mobile number (e.g. 9876543210)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not password:
+            return Response(
+                {"error": "Password is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if len(password) < 8:
@@ -220,9 +228,16 @@ class RegisterView(APIView):
                 {"error": "Password must be at least 8 characters long."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if User.objects.filter(email=email).exists():
+
+        if User.objects.filter(phone=clean_phone).exists():
             return Response(
-                {"error": "An account with this email already exists. Please log in."},
+                {"error": "An account with this phone number already exists. Please log in."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if email and User.objects.filter(email=email).exists():
+            return Response(
+                {"error": "An account with this email address already exists. Please log in."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -230,11 +245,11 @@ class RegisterView(APIView):
         last_name = ' '.join(name.split(' ')[1:]) if (name and ' ' in name) else ''
 
         user = User.objects.create_user(
+            phone=clean_phone,
             email=email,
             password=password,
             first_name=first_name,
             last_name=last_name,
-            phone=phone,
         )
         refresh = RefreshToken.for_user(user)
         return Response(

@@ -11,7 +11,7 @@ from .views import (
     OrderListView,
     OrderReturnRequestView,
 )
-from reports.views import OrderInvoiceDownloadView
+from reports.views import OrderInvoiceDownloadView, BulkOrderInvoiceDownloadView
 
 app_name = 'orders'
 
@@ -22,6 +22,8 @@ urlpatterns = [
     path('create/', OrderCreateView.as_view(), name='order_create'),
     path('returns/', CustomerReturnListView.as_view(), name='customer_returns'),
     path('exchanges/', CustomerExchangeListView.as_view(), name='customer_exchanges'),
+    path('invoices/bulk/', BulkOrderInvoiceDownloadView.as_view(), name='bulk_order_invoice'),
+    path('bulk-invoice/', BulkOrderInvoiceDownloadView.as_view(), name='bulk_order_invoice_alt'),
     path('<str:order_number>/', OrderDetailView.as_view(), name='order_detail'),
     path('<str:order_number>/cancel/', OrderCancelView.as_view(), name='order_cancel'),
     path('<str:order_number>/returns/', OrderReturnRequestView.as_view(), name='order_returns'),

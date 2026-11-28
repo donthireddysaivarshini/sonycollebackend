@@ -8,6 +8,7 @@ from .models import (
     OrderItem,
     ReturnRequest,
     ExchangeRequest,
+    ExchangeAddress,
     Coupon,
 )
 
@@ -106,6 +107,39 @@ class OrderItemInline(admin.TabularInline):
     line_total_display.short_description = 'Line Total'
 
 
+class DateRangeOrderFilter(admin.SimpleListFilter):
+    title = 'Order Date Range'
+    parameter_name = 'date_range'
+
+    def lookups(self, request, model_admin):
+        return (
+            ('today', 'Today'),
+            ('past_7_days', 'Past 7 Days'),
+            ('this_month', 'This Month'),
+            ('past_30_days', 'Past 30 Days'),
+            ('past_90_days', 'Past 90 Days'),
+        )
+
+    def queryset(self, request, queryset):
+        from django.utils import timezone
+        import datetime
+        now = timezone.now()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        if self.value() == 'today':
+            return queryset.filter(created_at__gte=today_start)
+        elif self.value() == 'past_7_days':
+            return queryset.filter(created_at__gte=today_start - datetime.timedelta(days=7))
+        elif self.value() == 'this_month':
+            month_start = today_start.replace(day=1)
+            return queryset.filter(created_at__gte=month_start)
+        elif self.value() == 'past_30_days':
+            return queryset.filter(created_at__gte=today_start - datetime.timedelta(days=30))
+        elif self.value() == 'past_90_days':
+            return queryset.filter(created_at__gte=today_start - datetime.timedelta(days=90))
+        return queryset
+
+
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
     list_per_page = 25
@@ -128,16 +162,66 @@ class OrderAdmin(admin.ModelAdmin):
         'created_at',
     ]
     list_editable = ['order_status']
-    list_filter = ['order_status', 'payment_status', 'payment_method', 'created_at']
-    search_fields = ['order_number', 'first_name', 'last_name', 'phone', 'email', 'tracking_number', 'carrier_name']
+    list_filter = [DateRangeOrderFilter, 'order_status', 'payment_status', 'payment_method', 'created_at']
+    search_fields = [
+        'order_number',
+        'first_name',
+        'last_name',
+        'phone',
+        'email',
+        'tracking_number',
+        'carrier_name',
+        'shipping_address',
+        'apartment',
+        'city',
+        'zip_code',
+        'items__product_name',
+        'items__product_sku',
+    ]
     inlines = [OrderItemInline]
+
+    def get_search_results(self, request, queryset, search_term):
+        if search_term.startswith('regex:'):
+            pattern = search_term[6:].strip()
+            try:
+                import re
+                re.compile(pattern)
+                from django.db.models import Q
+                return queryset.filter(
+                    Q(order_number__regex=pattern) |
+                    Q(phone__regex=pattern) |
+                    Q(items__product_sku__regex=pattern)
+                ).distinct(), False
+            except Exception:
+                pass
+        return super().get_search_results(request, queryset, search_term)
     actions = [
+        'download_combined_invoices',
         'mark_as_processing',
         'mark_as_shipped',
         'mark_as_delivered',
         'cancel_selected_orders',
         'export_orders_to_excel_action',
     ]
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        from_date = request.GET.get('from_date')
+        to_date = request.GET.get('to_date')
+        from datetime import datetime
+        if from_date:
+            try:
+                dt = datetime.strptime(from_date.strip(), '%Y-%m-%d')
+                qs = qs.filter(created_at__date__gte=dt.date())
+            except Exception:
+                pass
+        if to_date:
+            try:
+                dt = datetime.strptime(to_date.strip(), '%Y-%m-%d')
+                qs = qs.filter(created_at__date__lte=dt.date())
+            except Exception:
+                pass
+        return qs
     readonly_fields = [
         'order_number',
         'invoice_link',
@@ -309,6 +393,37 @@ class OrderAdmin(admin.ModelAdmin):
             )
         return "-"
     invoice_link.short_description = 'Order Invoice PDF'
+
+    @admin.action(description="📄 Download Combined Invoice PDF")
+    def download_combined_invoices(self, request, queryset):
+        from django.http import HttpResponse
+        from django.utils import timezone
+        from django.contrib import messages
+        from reports.services import generate_combined_invoices_pdf
+
+        pdf_bytes, eligible_numbers, skipped = generate_combined_invoices_pdf(queryset)
+        if not pdf_bytes or not eligible_numbers:
+            self.message_user(
+                request,
+                "None of the selected orders are eligible for invoicing (unpaid or cancelled orders cannot be invoiced).",
+                level=messages.WARNING,
+            )
+            return None
+
+        if skipped:
+            self.message_user(
+                request,
+                f"Generated combined invoice for {len(eligible_numbers)} order(s). Excluded {len(skipped)} ineligible order(s): {', '.join(skipped)}",
+                level=messages.INFO,
+            )
+
+        timestamp = timezone.now().strftime('%Y%m%d_%H%M%S')
+        filename = f"combined_invoices_{timestamp}_{len(eligible_numbers)}_orders.pdf"
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['X-Eligible-Orders-Count'] = str(len(eligible_numbers))
+        response['X-Skipped-Orders-Count'] = str(len(skipped))
+        return response
 
     @admin.action(description="Mark selected orders as Processing")
     def mark_as_processing(self, request, queryset):
@@ -538,6 +653,70 @@ class ReturnRequestAdmin(admin.ModelAdmin):
         self.message_user(request, f"{processed} return request(s) processed with stock restored.")
 
 
+@admin.register(ExchangeAddress)
+class ExchangeAddressAdmin(admin.ModelAdmin):
+    list_per_page = 25
+    list_display = [
+        'label',
+        'recipient_name',
+        'city',
+        'state',
+        'pincode',
+        'contact_phone',
+        'is_active',
+        'created_at',
+    ]
+    list_editable = ['is_active']
+    list_filter = ['is_active', 'state', 'city']
+    search_fields = ['label', 'recipient_name', 'city', 'pincode', 'contact_phone', 'address_line1']
+    fields = [
+        'label',
+        'recipient_name',
+        'address_line1',
+        'address_line2',
+        'area_locality',
+        ('city', 'state', 'pincode'),
+        'country',
+        'contact_phone',
+        'additional_instructions',
+        'is_active',
+    ]
+
+    def has_delete_permission(self, request, obj=None):
+        if obj and obj.exchange_requests.exists():
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def delete_model(self, request, obj):
+        if obj.exchange_requests.exists():
+            from django.contrib import messages
+            try:
+                self.message_user(
+                    request,
+                    f"Cannot delete address '{obj.label}' because it has already been assigned to approved exchanges. You may deactivate it instead.",
+                    level=messages.ERROR,
+                )
+            except Exception:
+                pass
+            return
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        in_use = [a.label for a in queryset if a.exchange_requests.exists()]
+        if in_use:
+            from django.contrib import messages
+            try:
+                self.message_user(
+                    request,
+                    f"Cannot delete address(es): {', '.join(in_use)} because they have already been assigned to approved customer exchanges. Deactivate them instead.",
+                    level=messages.ERROR,
+                )
+            except Exception:
+                pass
+            queryset = queryset.exclude(exchange_requests__isnull=False)
+        return super().delete_queryset(request, queryset)
+
+
 @admin.register(ExchangeRequest)
 class ExchangeRequestAdmin(admin.ModelAdmin):
     list_per_page = 25
@@ -548,6 +727,7 @@ class ExchangeRequestAdmin(admin.ModelAdmin):
         'reason_display',
         'proof_file_display',
         'customer_email',
+        'return_address_display',
         'status_badge',
         'exchange_code_display',
         'created_at',
@@ -558,12 +738,81 @@ class ExchangeRequestAdmin(admin.ModelAdmin):
         'user__email',
         'item__product_name',
         'exchange_code',
+        'return_address_label',
+        'return_recipient_name',
     ]
     actions = [
         'approve_exchanges',
         'reject_exchanges',
     ]
-    readonly_fields = ['exchange_code', 'proof_file_preview', 'created_at', 'updated_at']
+    readonly_fields = [
+        'exchange_code',
+        'proof_file_preview',
+        'return_address_label',
+        'return_recipient_name',
+        'return_full_address',
+        'return_contact_phone',
+        'return_additional_instructions',
+        'approved_by',
+        'approved_at',
+        'created_at',
+        'updated_at',
+    ]
+    fieldsets = (
+        ('Exchange Identification', {
+            'fields': (
+                ('order', 'item'),
+                'user',
+                ('status', 'exchange_code'),
+            )
+        }),
+        ('Damage Proof & Reason', {
+            'fields': (
+                ('reason', 'other_reason'),
+                'proof_file',
+                'proof_file_preview',
+                'customer_notes',
+                'admin_notes',
+            )
+        }),
+        ('Return Destination Address Assignment (Mandatory for Approval)', {
+            'fields': (
+                'exchange_address',
+                'return_address_label',
+                'return_recipient_name',
+                'return_full_address',
+                'return_contact_phone',
+                'return_additional_instructions',
+                ('approved_by', 'approved_at'),
+            ),
+            'description': (
+                "Select the active vendor/warehouse address where the customer must ship the returned item. "
+                "Upon approval, an authoritative immutable snapshot is captured for the customer."
+            ),
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',),
+        }),
+    )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == 'exchange_address':
+            kwargs['queryset'] = ExchangeAddress.objects.filter(is_active=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def return_address_display(self, obj):
+        if obj.return_recipient_name or obj.return_address_label:
+            return format_html(
+                '<div style="font-size:11px; line-height:1.3;">'
+                '<span style="background-color:#E0E7FF; color:#3730A3; font-weight:600; padding:1px 6px; border-radius:3px;">{}</span><br/>'
+                '<span style="color:#4B5563;">{}</span>'
+                '</div>',
+                obj.return_address_label or "Assigned",
+                obj.return_recipient_name,
+            )
+        return format_html('<span style="color:#9CA3AF; font-size:11px;">Not Assigned</span>')
+    return_address_display.short_description = 'Return Destination'
 
     def order_link(self, obj):
         return obj.order.order_number
@@ -627,8 +876,18 @@ class ExchangeRequestAdmin(admin.ModelAdmin):
     status_badge.short_description = 'Status'
 
     def save_model(self, request, obj, form, change):
-        if obj.status == ExchangeRequest.STATUS_APPROVED and not obj.exchange_code:
-            self._issue_exchange_coupon(obj)
+        if obj.status == ExchangeRequest.STATUS_APPROVED:
+            if not obj.exchange_address and not obj.return_full_address:
+                from django.contrib import messages
+                messages.error(
+                    request,
+                    "Cannot approve exchange: You MUST select an active Exchange Return Address before approving.",
+                )
+                return
+            if obj.exchange_address:
+                obj.capture_address_snapshot(obj.exchange_address, approved_by_user=request.user)
+            if not obj.exchange_code:
+                self._issue_exchange_coupon(obj)
         super().save_model(request, obj, form, change)
 
     def _issue_exchange_coupon(self, exchange_req):
@@ -650,17 +909,46 @@ class ExchangeRequestAdmin(admin.ModelAdmin):
         )
         exchange_req.exchange_code = code
 
-    @admin.action(description="Approve selected exchange requests & issue store credit codes")
+    @admin.action(description="Approve selected exchange requests (assigns return address & issues voucher)")
     def approve_exchanges(self, request, queryset):
+        from django.contrib import messages
+
+        active_addresses = ExchangeAddress.objects.filter(is_active=True)
+        if not active_addresses.exists():
+            self.message_user(
+                request,
+                "Cannot approve exchanges: No active Exchange Return Address exists. Please configure at least one active address first.",
+                level=messages.ERROR,
+            )
+            return None
+
+        # Check if address was submitted or default to primary active
+        addr_id = request.POST.get('exchange_address_id')
+        if addr_id:
+            try:
+                address = active_addresses.get(id=addr_id)
+            except ExchangeAddress.DoesNotExist:
+                self.message_user(request, "Selected exchange address is invalid or inactive.", level=messages.ERROR)
+                return None
+        else:
+            # If single active address or default
+            address = active_addresses.first()
+
         approved = 0
         for exc in queryset:
             if exc.status != ExchangeRequest.STATUS_APPROVED:
+                exc.capture_address_snapshot(address, approved_by_user=request.user)
+                exc.status = ExchangeRequest.STATUS_APPROVED
                 if not exc.exchange_code:
                     self._issue_exchange_coupon(exc)
-                exc.status = ExchangeRequest.STATUS_APPROVED
-                exc.save(update_fields=['status', 'exchange_code', 'updated_at'])
+                exc.save()
                 approved += 1
-        self.message_user(request, f"{approved} exchange request(s) approved and single-use coupon code(s) generated.")
+
+        self.message_user(
+            request,
+            f"{approved} exchange request(s) approved with return destination '{address.label}' ({address.recipient_name}) and single-use voucher code(s) issued.",
+            level=messages.SUCCESS,
+        )
 
     @admin.action(description="Reject selected exchange requests")
     def reject_exchanges(self, request, queryset):

@@ -68,6 +68,26 @@ def process_payment_capture(
             locked_order.razorpay_payment_id = payment_id
             locked_order.save(update_fields=['payment_status', 'order_status', 'razorpay_payment_id', 'updated_at'])
 
+            # Atomically clear user's active cart upon verified payment capture
+            if locked_order.user:
+                try:
+                    from cart.models import Cart
+                    user_cart = Cart.objects.filter(user=locked_order.user).first()
+                    if user_cart:
+                        user_cart.clear()
+                except Exception as ce:
+                    logger.warning(f"Could not clear cart for user {locked_order.user.id}: {ce}")
+
+            # Atomically clear customer's active cart upon verified payment
+            if locked_order.user:
+                try:
+                    from cart.models import Cart
+                    user_cart = Cart.objects.filter(user=locked_order.user).first()
+                    if user_cart:
+                        user_cart.clear()
+                except Exception as cart_err:
+                    logger.warning(f"Could not clear cart after payment capture: {cart_err}")
+
             PaymentTransaction.objects.update_or_create(
                 order=locked_order,
                 gateway_order_id=locked_order.razorpay_order_id or '',
@@ -113,6 +133,26 @@ def process_payment_capture(
             locked_order.order_status = 'Ordered'
             locked_order.razorpay_payment_id = payment_id
             locked_order.save(update_fields=['payment_status', 'order_status', 'razorpay_payment_id', 'updated_at'])
+
+            # Atomically clear user's active cart upon verified payment capture
+            if locked_order.user:
+                try:
+                    from cart.models import Cart
+                    user_cart = Cart.objects.filter(user=locked_order.user).first()
+                    if user_cart:
+                        user_cart.clear()
+                except Exception as ce:
+                    logger.warning(f"Could not clear cart for user {locked_order.user.id}: {ce}")
+
+            # Atomically clear customer's active cart upon verified payment
+            if locked_order.user:
+                try:
+                    from cart.models import Cart
+                    user_cart = Cart.objects.filter(user=locked_order.user).first()
+                    if user_cart:
+                        user_cart.clear()
+                except Exception as cart_err:
+                    logger.warning(f"Could not clear cart after payment capture: {cart_err}")
 
             PaymentTransaction.objects.update_or_create(
                 order=locked_order,

@@ -119,6 +119,11 @@ TIME_ZONE = 'Asia/Kolkata'
 USE_I18N = True
 USE_TZ = True
 
+AUTHENTICATION_BACKENDS = [
+    'accounts.backends.PhoneOrEmailBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
@@ -241,10 +246,13 @@ CORS_ALLOWED_ORIGINS = [
     ).split(',')
     if origin.strip()
 ]
-for local_origin in ('http://localhost:5173', 'http://127.0.0.1:5173'):
+for local_origin in ('http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5174', 'http://127.0.0.1:5174'):
     if local_origin not in CORS_ALLOWED_ORIGINS:
         CORS_ALLOWED_ORIGINS.append(local_origin)
 CORS_ALLOW_CREDENTIALS = True
+
+# Razorpay Checkout opens popup/window; allow popups to communicate without COOP blocking window.closed
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin-allow-popups'
 
 # Google OAuth 2.0 Credentials
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')

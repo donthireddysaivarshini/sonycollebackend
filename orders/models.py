@@ -1,3 +1,4 @@
+import re
 import random
 import string
 from decimal import Decimal
@@ -7,19 +8,24 @@ from django.db import models
 from django.utils import timezone
 
 
-def generate_order_number() -> str:
+def generate_order_number(prefix_sku: str = None) -> str:
     """
-    Generates a unique, non-sequential order code matching SFK-YYMM-XXXX.
-    Example: SFK-2611-KJ7M
+    Generates a unique order code matching: Product SKU + 5-character random reference.
+    Example: SFK-PTY-27-H7890 (or SFK-H7890 if no lead SKU provided).
     """
-    prefix = "SFK"
-    yymm = timezone.now().strftime("%y%m")
+    if prefix_sku:
+        # Preserve full product SKU code including hyphens and underscores
+        clean = re.sub(r'[^A-Za-z0-9\-_]', '', str(prefix_sku).strip().upper())
+        prefix = clean if clean else "SFK"
+    else:
+        prefix = "SFK"
+
     # Character set excluding easily confused characters (O, 0, I, 1)
     chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
     while True:
-        random_suffix = "".join(random.choices(chars, k=4))
-        candidate = f"{prefix}-{yymm}-{random_suffix}"
+        random_suffix = "".join(random.choices(chars, k=5))
+        candidate = f"{prefix}-{random_suffix}"
         if not Order.objects.filter(order_number=candidate).exists():
             return candidate
 
@@ -44,6 +50,7 @@ class Order(models.Model):
     )
 
     ORDER_STATUS_CHOICES = (
+        ('Payment_Pending', 'Payment Pending'),
         ('Ordered', 'Ordered'),
         ('Processing', 'Processing'),
         ('Shipped', 'Shipped'),
@@ -53,7 +60,7 @@ class Order(models.Model):
     )
 
     order_number = models.CharField(
-        max_length=30,
+        max_length=60,
         unique=True,
         db_index=True,
         editable=False,
@@ -100,7 +107,7 @@ class Order(models.Model):
     order_status = models.CharField(
         max_length=30,
         choices=ORDER_STATUS_CHOICES,
-        default='Ordered',
+        default='Payment_Pending',
         db_index=True,
     )
 
@@ -134,8 +141,8 @@ class Order(models.Model):
 
     @property
     def is_cancellable(self) -> bool:
-        """Customers may cancel an order only prior to warehouse dispatch (before shipping)."""
-        return str(self.order_status).strip().lower() in ('ordered', 'processing')
+        """Customer-facing cancellation is disabled under Sony Collections boutique policy."""
+        return False
 
     @property
     def items_count(self) -> int:
@@ -207,6 +214,16 @@ class OrderItem(models.Model):
         return f"{self.quantity}x {self.product_name} ({self.clothing_type} - {self.size}) in {self.order.order_number}"
 
     def save(self, *args, **kwargs):
+        # Guarantee product_sku stores only the exact base product SKU (e.g. SFK-PTY-27)
+        if self.product and getattr(self.product, 'sku_prefix', None):
+            self.product_sku = self.product.sku_prefix.strip()
+        elif self.variant and getattr(self.variant, 'product', None) and getattr(self.variant.product, 'sku_prefix', None):
+            self.product_sku = self.variant.product.sku_prefix.strip()
+        elif self.product_sku and '-' in self.product_sku:
+            parts = self.product_sku.split('-')
+            if len(parts) >= 3 and parts[0] == 'SFK':
+                self.product_sku = f"{parts[0]}-{parts[1]}-{parts[2]}"
+
         if self.unit_price is not None and self.quantity is not None:
             self.line_total = self.unit_price * self.quantity
         super().save(*args, **kwargs)
@@ -306,6 +323,63 @@ class ReturnRequest(models.Model):
         return f"Return #{self.id} for {self.item.product_name} ({self.order.order_number}) - {self.status}"
 
 
+class ExchangeAddress(models.Model):
+    """
+    Centralized vendor and boutique return warehouse addresses.
+    When an exchange request is approved, the admin assigns an active ExchangeAddress,
+    and an immutable snapshot is copied to the ExchangeRequest.
+    """
+
+    label = models.CharField(
+        max_length=100,
+        help_text="Internal label (e.g., 'Hyderabad Central Warehouse', 'Vendor A - Surat')",
+    )
+    recipient_name = models.CharField(
+        max_length=150,
+        help_text="Contact person or department (e.g., 'Sony Collections Returns Dept')",
+    )
+    address_line1 = models.CharField(max_length=255, help_text="Street address, building, flat/unit")
+    address_line2 = models.CharField(max_length=255, blank=True, default='', help_text="Suite, floor, etc. (optional)")
+    area_locality = models.CharField(max_length=150, blank=True, default='', help_text="Locality or landmark")
+    city = models.CharField(max_length=100)
+    state = models.CharField(max_length=100)
+    pincode = models.CharField(max_length=10)
+    country = models.CharField(max_length=50, default='India')
+    contact_phone = models.CharField(max_length=20, help_text="Vendor/Warehouse contact phone number")
+    additional_instructions = models.TextField(
+        blank=True,
+        default='',
+        help_text="Special instructions for customer (e.g., 'Mention exchange code on outer parcel')",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Only active addresses can be selected for new exchange approvals",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Exchange Return Address'
+        verbose_name_plural = 'Exchange Return Addresses'
+        ordering = ['label', 'city']
+
+    def __str__(self):
+        status_str = "" if self.is_active else " [INACTIVE]"
+        return f"{self.label} - {self.recipient_name}, {self.city} ({self.pincode}){status_str}"
+
+    @property
+    def formatted_address(self) -> str:
+        lines = [
+            self.address_line1,
+            self.address_line2,
+            self.area_locality,
+            f"{self.city}, {self.state} - {self.pincode}",
+            self.country,
+        ]
+        return "\n".join([l.strip() for l in lines if l and l.strip()])
+
+
 class ExchangeRequest(models.Model):
     """
     Formal customer exchange request initiated after delivery for damaged goods.
@@ -369,6 +443,28 @@ class ExchangeRequest(models.Model):
         default='',
         help_text="Single-use store credit code generated upon admin approval",
     )
+    exchange_address = models.ForeignKey(
+        'ExchangeAddress',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='exchange_requests',
+        help_text="Reference to the configured exchange address record",
+    )
+    # Immutable historical snapshot captured at approval time:
+    return_address_label = models.CharField(max_length=100, blank=True, default='')
+    return_recipient_name = models.CharField(max_length=150, blank=True, default='')
+    return_full_address = models.TextField(blank=True, default='')
+    return_contact_phone = models.CharField(max_length=20, blank=True, default='')
+    return_additional_instructions = models.TextField(blank=True, default='')
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='approved_exchanges',
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
     customer_notes = models.TextField(blank=True)
     admin_notes = models.TextField(blank=True)
     status = models.CharField(
@@ -387,6 +483,22 @@ class ExchangeRequest(models.Model):
 
     def __str__(self):
         return f"Exchange #{self.id} for {self.item.product_name} ({self.order.order_number}) - {self.status}"
+
+    def capture_address_snapshot(self, address: 'ExchangeAddress', approved_by_user=None):
+        """
+        Freezes the destination return address snapshot onto this exchange request.
+        Guarantees that subsequent edits or deletions to the vendor address
+        do NOT mutate previously approved customer instructions.
+        """
+        self.exchange_address = address
+        self.return_address_label = address.label
+        self.return_recipient_name = address.recipient_name
+        self.return_full_address = address.formatted_address
+        self.return_contact_phone = address.contact_phone
+        self.return_additional_instructions = address.additional_instructions
+        if approved_by_user:
+            self.approved_by = approved_by_user
+        self.approved_at = timezone.now()
 
 
 class Coupon(models.Model):

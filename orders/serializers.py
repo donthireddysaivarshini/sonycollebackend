@@ -7,7 +7,32 @@ from accounts.models import SavedAddress
 from catalog.models import ProductVariant
 from cart.models import CartItem, StockReservation
 from cart.views import get_or_create_cart
-from .models import Order, OrderItem, ReturnRequest, ExchangeRequest
+from .models import Order, OrderItem, ReturnRequest, ExchangeRequest, ExchangeAddress
+
+
+class ExchangeAddressSerializer(serializers.ModelSerializer):
+    formatted_address = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = ExchangeAddress
+        fields = [
+            'id',
+            'label',
+            'recipient_name',
+            'address_line1',
+            'address_line2',
+            'area_locality',
+            'city',
+            'state',
+            'pincode',
+            'country',
+            'contact_phone',
+            'additional_instructions',
+            'is_active',
+            'formatted_address',
+            'created_at',
+            'updated_at',
+        ]
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
@@ -220,13 +245,39 @@ class ExchangeRequestSerializer(serializers.ModelSerializer):
             'other_reason',
             'proof_file_url',
             'exchange_code',
+            'return_address_label',
+            'return_recipient_name',
+            'return_full_address',
+            'return_contact_phone',
+            'return_additional_instructions',
+            'approved_at',
+            'has_return_address',
             'customer_notes',
             'admin_notes',
             'status',
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['id', 'status', 'admin_notes', 'exchange_code', 'created_at', 'updated_at']
+        read_only_fields = [
+            'id',
+            'status',
+            'admin_notes',
+            'exchange_code',
+            'return_address_label',
+            'return_recipient_name',
+            'return_full_address',
+            'return_contact_phone',
+            'return_additional_instructions',
+            'approved_at',
+            'has_return_address',
+            'created_at',
+            'updated_at',
+        ]
+
+    has_return_address = serializers.SerializerMethodField()
+
+    def get_has_return_address(self, obj) -> bool:
+        return bool(obj.return_full_address and obj.status in ('Approved', 'Item Dispatched'))
 
     def get_line_total(self, obj) -> str:
         return f"{obj.item.line_total:.2f}"

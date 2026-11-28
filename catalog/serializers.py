@@ -10,6 +10,8 @@ from .models import (
     HomepageSectionItem,
     HeroSlide,
     ProductReview,
+    AnnouncementBar,
+    Testimonial,
 )
 
 
@@ -177,6 +179,7 @@ class ProductSerializer(serializers.ModelSerializer):
     variants = ProductVariantSerializer(many=True, read_only=True)
     reviews = ProductReviewSerializer(source='customer_reviews', many=True, read_only=True)
     size_guide_image_url = serializers.SerializerMethodField()
+    size_guide_text = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -224,6 +227,13 @@ class ProductSerializer(serializers.ModelSerializer):
             return f"/media/{clean}" if not url.startswith('/media/') else url
         return url
 
+    def get_size_guide_text(self, obj):
+        if obj.size_guide_text and obj.size_guide_text.strip():
+            return obj.size_guide_text.strip()
+        if obj.category and getattr(obj.category, 'size_guide_text', None) and obj.category.size_guide_text.strip():
+            return obj.category.size_guide_text.strip()
+        return None
+
 
 class HeroSlideSerializer(serializers.ModelSerializer):
     desktop_image_url = serializers.SerializerMethodField()
@@ -268,6 +278,7 @@ class HomepageSectionSerializer(serializers.ModelSerializer):
     """
 
     products = serializers.SerializerMethodField()
+    view_all_link = serializers.CharField(source='derived_view_all_link', read_only=True)
 
     class Meta:
         model = HomepageSection
@@ -292,5 +303,38 @@ class HomepageSectionSerializer(serializers.ModelSerializer):
         )
         products = [item.product for item in items]
         return ProductSerializer(products, many=True, context=self.context).data
+
+
+class AnnouncementBarSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AnnouncementBar
+        fields = ('id', 'text', 'icon', 'link_url', 'display_order')
+
+
+class TestimonialSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Testimonial
+        fields = (
+            'id',
+            'customer_name',
+            'city_state',
+            'garment_purchased',
+            'quote',
+            'rating',
+            'image',
+            'image_url',
+            'display_order',
+        )
+
+    def get_image_url(self, obj):
+        if not obj.image:
+            return ''
+        request = self.context.get('request')
+        if request:
+            return request.build_absolute_uri(obj.image.url)
+        return obj.image.url
+
 
 

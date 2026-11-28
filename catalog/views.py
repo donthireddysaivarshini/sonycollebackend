@@ -6,13 +6,24 @@ from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 
-from .models import Category, Product, HomepageSection, HeroSlide, SiteConfig, ProductReview
+from .models import (
+    Category,
+    Product,
+    HomepageSection,
+    HeroSlide,
+    SiteConfig,
+    ProductReview,
+    AnnouncementBar,
+    Testimonial,
+)
 from .serializers import (
     CategorySerializer,
     ProductSerializer,
     HomepageSectionSerializer,
     HeroSlideSerializer,
     ProductReviewSerializer,
+    AnnouncementBarSerializer,
+    TestimonialSerializer,
 )
 
 
@@ -286,6 +297,8 @@ class HomeDataView(APIView):
         )
         hero_slides = HeroSlide.objects.filter(is_active=True).order_by('display_order', 'id')
         categories = Category.objects.filter(is_active=True).order_by('display_order', 'name')
+        announcements = AnnouncementBar.objects.filter(is_active=True).order_by('display_order', 'id')
+        testimonials = Testimonial.objects.filter(is_active=True).order_by('display_order', 'id')
 
         sections_qs = HomepageSection.objects.filter(is_active=True).order_by('display_order')
         sections_meta = {
@@ -295,7 +308,7 @@ class HomeDataView(APIView):
                 'slug': s.slug,
                 'subtitle': s.subtitle,
                 'badge_label': s.badge_label,
-                'view_all_link': s.view_all_link,
+                'view_all_link': s.derived_view_all_link,
                 'direction': s.direction,
                 'display_order': s.display_order,
             }
@@ -318,6 +331,8 @@ class HomeDataView(APIView):
             'site_config': site_config_data,
             'hero_slides': HeroSlideSerializer(hero_slides, many=True, context={'request': request}).data,
             'categories': CategorySerializer(categories, many=True, context={'request': request}).data,
+            'announcements': AnnouncementBarSerializer(announcements, many=True).data,
+            'testimonials': TestimonialSerializer(testimonials, many=True, context={'request': request}).data,
             'sections_meta': sections_meta,
             'sections': {
                 'feeding_collection': ProductSerializer(
@@ -374,6 +389,25 @@ class SiteConfigView(APIView):
             'tax_percentage': float(config.tax_percentage or 5.0),
             'is_tax_inclusive': bool(config.is_tax_inclusive),
         })
+
+
+class AnnouncementListView(generics.ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = AnnouncementBarSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return AnnouncementBar.objects.filter(is_active=True).order_by('display_order', 'id')
+
+
+class TestimonialListView(generics.ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = TestimonialSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return Testimonial.objects.filter(is_active=True).order_by('display_order', 'id')
+
 
 
 

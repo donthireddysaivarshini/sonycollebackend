@@ -19,6 +19,11 @@ class Category(models.Model):
         null=True,
         help_text="Default size guide image for all products in this category if product has no specific chart",
     )
+    size_guide_text = models.TextField(
+        blank=True,
+        default='',
+        help_text="Default sizing notes for products in this category without specific notes",
+    )
     description = models.TextField(blank=True)
     tagline = models.CharField(max_length=200, blank=True)
     item_count_label = models.CharField(max_length=50, blank=True)
@@ -339,7 +344,19 @@ class HomepageSection(models.Model):
     slug = models.SlugField(max_length=100, unique=True)
     subtitle = models.CharField(max_length=255, blank=True)
     badge_label = models.CharField(max_length=50, blank=True)
-    view_all_link = models.CharField(max_length=255, blank=True)
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='homepage_sections',
+        help_text="Optional category connection. If selected, View All dynamically opens this category.",
+    )
+    view_all_link = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="Optional manual override URL. If left empty, auto-derives from category or collection.",
+    )
     direction = models.CharField(max_length=10, choices=DIRECTION_CHOICES, default='left')
     display_order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
@@ -353,6 +370,29 @@ class HomepageSection(models.Model):
 
     def __str__(self):
         return f"{self.title} (Order: {self.display_order})"
+
+    @property
+    def derived_view_all_link(self) -> str:
+        """
+        Dynamically computes the canonical View All destination.
+        Prevents accidental broken links or independent manual mismatches.
+        """
+        if self.category:
+            return f"/category/{self.category.slug}"
+        slug_lower = (self.slug or '').lower()
+        if 'feeding' in slug_lower:
+            return "/shop?clothingType=Feeding"
+        if 'handstock' in slug_lower:
+            return "/shop?is_handstock=true"
+        if 'saree' in slug_lower:
+            return "/category/sarees"
+        if 'kid' in slug_lower:
+            return "/category/kids-wear"
+        if 'new' in slug_lower:
+            return "/shop?sort=newest"
+        if 'best' in slug_lower:
+            return "/shop?sort=bestseller"
+        return self.view_all_link or f"/shop?section={self.slug}"
 
 
 class HomepageSectionItem(models.Model):
@@ -567,6 +607,58 @@ class ProductReview(models.Model):
             product.rating = Decimal('4.80')
             product.review_count = 0
         product.save(update_fields=['rating', 'review_count'])
+
+
+class AnnouncementBar(models.Model):
+    """
+    Storefront promotional ticker announcements managed via Django Admin.
+    Can be dynamically ordered, activated/deactivated, and scheduled.
+    """
+
+    text = models.CharField(max_length=255, help_text="Announcement text (e.g. 'Free Shipping across India on orders above ₹1499')")
+    icon = models.CharField(max_length=20, default='✨', blank=True, help_text="Emoji or icon indicator (e.g. '✨', '🚚', '💜')")
+    link_url = models.CharField(max_length=255, blank=True, help_text="Optional destination route (e.g. /shop, /category/sarees)")
+    is_active = models.BooleanField(default=True, db_index=True)
+    display_order = models.PositiveIntegerField(default=0, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Announcement Bar'
+        verbose_name_plural = 'Announcement Bars'
+        ordering = ['display_order', 'id']
+
+    def __str__(self):
+        return f"{self.icon} {self.text[:40]}"
+
+
+class Testimonial(models.Model):
+    """
+    Customer testimonials displayed on the homepage, managed dynamically by admin.
+    """
+
+    customer_name = models.CharField(max_length=150)
+    city_state = models.CharField(max_length=150, blank=True, help_text="e.g. 'Chennai, Tamil Nadu'")
+    garment_purchased = models.CharField(max_length=200, blank=True, help_text="e.g. 'Ananya Cotton Feeding Kurti'")
+    quote = models.TextField(help_text="Customer review or recommendation quote")
+    rating = models.PositiveSmallIntegerField(
+        default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+        help_text="1 to 5 star rating",
+    )
+    image = models.ImageField(upload_to='testimonials/', blank=True, null=True, help_text="Customer photo attachment")
+    is_active = models.BooleanField(default=True, db_index=True)
+    display_order = models.PositiveIntegerField(default=0, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Homepage Testimonial'
+        verbose_name_plural = 'Homepage Testimonials'
+        ordering = ['display_order', 'id']
+
+    def __str__(self):
+        return f"{self.customer_name} ({self.rating}★) - {self.city_state}"
 
 
 

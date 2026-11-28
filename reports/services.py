@@ -10,30 +10,20 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.platypus import HRFlowable, Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import HRFlowable, Image as RLImage, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from catalog.models import SiteConfig
 from .models import Invoice, generate_invoice_number
 
 
-def generate_invoice_pdf(order) -> bytes:
+def build_invoice_story(order, styles=None) -> list:
     """
-    Generates a clean, professional GST tax invoice PDF in memory using ReportLab.
-    Includes business details from SiteConfig, customer coordinates,
-    line items with Feeding indicators, and financial breakdown.
+    Constructs the ReportLab flowable elements (story) for a single order invoice.
+    Reusable for single invoice generation and multi-order combined invoice document.
     """
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        rightMargin=36,
-        leftMargin=36,
-        topMargin=36,
-        bottomMargin=36,
-    )
-
     story = []
-    styles = getSampleStyleSheet()
+    if styles is None:
+        styles = getSampleStyleSheet()
 
     # Custom styles
     title_style = ParagraphStyle(
@@ -254,10 +244,76 @@ def generate_invoice_pdf(order) -> bytes:
         footer_style,
     ))
 
+    return story
+
+
+def generate_invoice_pdf(order) -> bytes:
+    """
+    Generates a clean, professional GST tax invoice PDF in memory using ReportLab.
+    Includes business details from SiteConfig, customer coordinates,
+    line items with Feeding indicators, and financial breakdown.
+    """
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=36,
+        leftMargin=36,
+        topMargin=36,
+        bottomMargin=36,
+    )
+
+    story = build_invoice_story(order)
     doc.build(story)
     pdf_bytes = buffer.getvalue()
     buffer.close()
     return pdf_bytes
+
+
+def generate_combined_invoices_pdf(orders) -> tuple:
+    """
+    Generates a single combined PDF document containing all selected eligible orders.
+    Inserts PageBreak between successive orders so each begins on a new page.
+    Preserves 100% of the individual invoice formatting, line items, and totals.
+    Returns: (pdf_bytes: bytes, eligible_order_numbers: list[str], skipped_reasons: list[str])
+    """
+    eligible_orders = []
+    skipped = []
+
+    for order in orders:
+        if order.order_status == 'Cancelled':
+            skipped.append(f"{order.order_number} (Cancelled)")
+            continue
+        if order.payment_status not in ('Paid', 'Pending'):
+            skipped.append(f"{order.order_number} (Unpaid / {order.payment_status})")
+            continue
+        eligible_orders.append(order)
+
+    if not eligible_orders:
+        return b'', [], skipped
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=36,
+        leftMargin=36,
+        topMargin=36,
+        bottomMargin=36,
+    )
+
+    styles = getSampleStyleSheet()
+    combined_story = []
+
+    for idx, order in enumerate(eligible_orders):
+        if idx > 0:
+            combined_story.append(PageBreak())
+        combined_story.extend(build_invoice_story(order, styles))
+
+    doc.build(combined_story)
+    pdf_bytes = buffer.getvalue()
+    buffer.close()
+    return pdf_bytes, [o.order_number for o in eligible_orders], skipped
 
 
 def get_or_create_invoice_for_order(order) -> Invoice:

@@ -6,20 +6,27 @@ from django.conf import settings
 
 class CustomUserManager(BaseUserManager):
     """
-    Custom user model manager where email is the unique identifier
-    for authentication instead of usernames.
+    Custom user model manager supporting phone-mandatory and email-optional registration,
+    as well as dual-identifier authentication.
     """
 
-    def create_user(self, email, password=None, **extra_fields):
+    def create_user(self, email=None, phone=None, password=None, **extra_fields):
         """
-        Create and save a user with the given email and password.
-        Normalizes the email to lowercase.
+        Create and save a user with phone and/or email and password.
         """
-        if not email:
-            raise ValueError('The Email field must be set.')
-        email = self.normalize_email(email).lower()
+        if not email and not phone:
+            raise ValueError('Either Phone number or Email must be provided.')
+        if email:
+            email = self.normalize_email(email).lower()
+        else:
+            email = None
+        if phone:
+            phone = str(phone).strip()
+        else:
+            phone = None
+
         extra_fields.setdefault('is_active', True)
-        user = self.model(email=email, **extra_fields)
+        user = self.model(email=email, phone=phone, **extra_fields)
         if password:
             user.set_password(password)
         else:
@@ -40,18 +47,18 @@ class CustomUserManager(BaseUserManager):
         if extra_fields.get('is_superuser') is not True:
             raise ValueError('Superuser must have is_superuser=True.')
 
-        return self.create_user(email, password, **extra_fields)
+        return self.create_user(email=email, password=password, **extra_fields)
 
 
 class CustomUser(AbstractUser):
     """
-    Custom user model replacing default Django username with normalized email.
-    Enforces case-insensitive email uniqueness at database level.
+    Custom user model with phone mandatory for new registrations and email optional.
+    Enforces uniqueness across both phone and email when populated.
     """
 
     username = None
-    email = models.EmailField('email address', unique=True)
-    phone = models.CharField(max_length=20, blank=True, null=True)
+    email = models.EmailField('email address', unique=True, null=True, blank=True)
+    phone = models.CharField(max_length=20, unique=True, null=True, blank=True, db_index=True)
     google_sub = models.CharField(max_length=255, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -68,11 +75,12 @@ class CustomUser(AbstractUser):
             models.UniqueConstraint(
                 Lower('email'),
                 name='unique_case_insensitive_email',
+                condition=models.Q(email__isnull=False),
             )
         ]
 
     def __str__(self):
-        return self.email
+        return self.phone or self.email or f"User {self.id}"
 
 
 class SavedAddress(models.Model):

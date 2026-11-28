@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from accounts.models import SavedAddress
 from catalog.models import ProductVariant, SiteConfig
 from cart.models import Cart, CartItem, StockReservation
-from .models import Order, OrderItem, ReturnRequest, ExchangeRequest, Coupon
+from .models import Order, OrderItem, ReturnRequest, ExchangeRequest, Coupon, generate_order_number
 from .serializers import (
     OrderCreateSerializer,
     OrderSerializer,
@@ -37,11 +37,15 @@ class OrderListView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        return (
+        qs = (
             Order.objects.filter(user=self.request.user)
             .prefetch_related('items')
             .order_by('-created_at')
         )
+        include_pending = self.request.query_params.get('include_pending', 'false').lower() == 'true'
+        if not include_pending:
+            qs = qs.exclude(order_status='Payment_Pending', payment_status='Pending')
+        return qs
 
 
 class OrderDetailView(generics.RetrieveAPIView):
@@ -72,6 +76,12 @@ class OrderCancelView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, order_number):
+        if not request.user.is_staff:
+            return Response(
+                {'error': "Customer-facing order cancellation is disabled under Sony Collections boutique policy. Damaged items reported within 7 days with continuous unboxing video qualify for guaranteed exchange."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         from payments.models import RefundRecord
         from payments.razorpay_client import dispatch_razorpay_refund
 
@@ -263,12 +273,18 @@ class OrderCreateView(APIView):
                 first_img = v.product.images.first()
                 img_url = first_img.image if first_img else ''
 
+                prod_sku = (
+                    v.product.sku_prefix.strip()
+                    if (v.product and getattr(v.product, 'sku_prefix', None))
+                    else v.sku
+                )
+
                 OrderItem.objects.create(
                     order=order,
                     product=v.product,
                     variant=v,
                     product_name=v.product.title,
-                    product_sku=v.sku,
+                    product_sku=prod_sku,
                     product_image=img_url,
                     clothing_type=v.clothing_type,
                     color=v.color.name,
@@ -532,7 +548,18 @@ class OrderCheckoutView(APIView):
             if valid_coupon:
                 Coupon.objects.filter(id=valid_coupon.id).update(uses_count=F('uses_count') + 1)
 
+            first_variant = resolved_items[0]['variant'] if resolved_items else None
+            # Extract product SKU code (e.g. SFK-PTY-27) from product or variant
+            if first_variant and getattr(first_variant, 'product', None) and getattr(first_variant.product, 'sku_prefix', None):
+                lead_sku = first_variant.product.sku_prefix.strip()
+            elif first_variant and getattr(first_variant, 'sku', None):
+                lead_sku = first_variant.sku.strip()
+            else:
+                lead_sku = 'SFK'
+            custom_order_number = generate_order_number(prefix_sku=lead_sku)
+
             order = Order.objects.create(
+                order_number=custom_order_number,
                 user=user,
                 first_name=first_name,
                 last_name=last_name,
@@ -551,7 +578,7 @@ class OrderCheckoutView(APIView):
                 total_amount=total_amount,
                 payment_method=payment_method,
                 payment_status='Pending',
-                order_status='Ordered',
+                order_status='Payment_Pending',
             )
 
             # Create immutable OrderItem snapshots
@@ -561,12 +588,18 @@ class OrderCheckoutView(APIView):
                 first_img = v.product.images.first()
                 img_url = first_img.image if first_img else ''
 
+                prod_sku = (
+                    v.product.sku_prefix.strip()
+                    if (v.product and getattr(v.product, 'sku_prefix', None))
+                    else v.sku
+                )
+
                 OrderItem.objects.create(
                     order=order,
                     product=v.product,
                     variant=v,
                     product_name=v.product.title,
-                    product_sku=v.sku,
+                    product_sku=prod_sku,
                     product_image=img_url,
                     clothing_type=v.clothing_type,
                     color=v.color.name,
@@ -576,9 +609,8 @@ class OrderCheckoutView(APIView):
                     line_total=v.final_price * q,
                 )
 
-            # Clear cart
-            if user_cart:
-                user_cart.clear()
+            # Note: User's cart is preserved here so if payment modal is closed or fails, items are not lost.
+            # Cart is atomically cleared strictly upon verified payment capture in process_payment_capture!
 
             # Handle Online Razorpay checkout
             if payment_method == 'razorpay':
@@ -637,20 +669,10 @@ class OrderCheckoutView(APIView):
                     status=status.HTTP_201_CREATED,
                 )
 
-            # Handle COD checkout (if enabled)
-            for entry in resolved_items:
-                ProductVariant.objects.filter(id=entry['variant'].id).update(stock=F('stock') - entry['quantity'])
-
+            # Strictly reject COD — Sony Collections policy is 100% online prepaid via Razorpay
             return Response(
-                {
-                    'order_id': order.id,
-                    'order_number': order.order_number,
-                    'payment_method': 'cod',
-                    'order_status': order.order_status,
-                    'payment_status': order.payment_status,
-                    'total_amount': f"{order.total_amount:.2f}",
-                },
-                status=status.HTTP_201_CREATED,
+                {'error': 'Cash on Delivery is not supported. All orders must be prepaid securely via Razorpay.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
 

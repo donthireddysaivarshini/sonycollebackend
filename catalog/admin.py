@@ -12,6 +12,8 @@ from .models import (
     SiteConfig,
     HeroSlide,
     ProductReview,
+    AnnouncementBar,
+    Testimonial,
 )
 
 
@@ -37,6 +39,7 @@ class CategoryAdmin(admin.ModelAdmin):
         'image',
         'image_preview',
         'size_guide_image',
+        'size_guide_text',
         'tagline',
         'item_count_label',
         'description',
@@ -228,6 +231,8 @@ class HomepageSectionAdmin(admin.ModelAdmin):
     list_display = (
         'title',
         'slug',
+        'category',
+        'display_view_all_link',
         'badge_label',
         'direction',
         'display_order',
@@ -236,13 +241,29 @@ class HomepageSectionAdmin(admin.ModelAdmin):
     list_editable = ('display_order', 'is_active', 'direction')
     search_fields = ('title', 'slug', 'subtitle', 'badge_label')
     prepopulated_fields = {'slug': ('title',)}
+    readonly_fields = ('display_view_all_link',)
+    fields = (
+        'title',
+        'slug',
+        'subtitle',
+        'badge_label',
+        'category',
+        'display_view_all_link',
+        'direction',
+        'display_order',
+        'is_active',
+    )
     inlines = [HomepageSectionItemInline]
     ordering = ('display_order', 'title')
+
+    @admin.display(description="Dynamic View All Destination")
+    def display_view_all_link(self, obj):
+        return obj.derived_view_all_link if obj else '-'
 
 
 @admin.register(SiteConfig)
 class SiteConfigAdmin(admin.ModelAdmin):
-    list_display = ('__str__', 'cod_enabled', 'return_window_days', 'exchange_window_days', 'updated_at')
+    list_display = ('__str__', 'return_window_days', 'exchange_window_days', 'updated_at')
     fieldsets = (
         ('Legal & Taxation (Pending Confirmation)', {
             'fields': ('gstin', 'registered_address', 'tax_percentage', 'is_tax_inclusive'),
@@ -250,9 +271,6 @@ class SiteConfigAdmin(admin.ModelAdmin):
         }),
         ('Shipping & Delivery Policies', {
             'fields': ('shipping_fee', 'free_shipping_threshold', 'shipping_notice'),
-        }),
-        ('Cash on Delivery (COD)', {
-            'fields': ('cod_enabled', 'cod_extra_charge'),
         }),
         ('Return & Exchange Policy Windows', {
             'fields': ('return_window_days', 'exchange_window_days'),
@@ -289,6 +307,26 @@ class ProductReviewAdmin(admin.ModelAdmin):
     readonly_fields = ('image_preview',)
     actions = ['approve_reviews', 'reject_reviews']
 
+    def delete_queryset(self, request, queryset):
+        """Recalculate product rating/count after bulk review deletion."""
+        products = set()
+        for obj in queryset:
+            if obj.product:
+                products.add(obj.product)
+        super().delete_queryset(request, queryset)
+        for p in products:
+            from django.db.models import Avg
+            approved = ProductReview.objects.filter(product=p, is_approved=True)
+            count = approved.count()
+            if count > 0:
+                avg = approved.aggregate(avg=Avg('rating'))['avg'] or 0
+                p.rating = round(avg, 2)
+                p.review_count = count
+            else:
+                p.rating = 0
+                p.review_count = 0
+            p.save(update_fields=['rating', 'review_count'])
+
     def image_preview(self, obj):
         if obj.image:
             return format_html(
@@ -323,6 +361,64 @@ class ProductReviewAdmin(admin.ModelAdmin):
         for obj in queryset:
             obj.recalculate_product_metrics()
         self.message_user(request, f"{count} review(s) rejected and product ratings updated.")
+
+
+@admin.register(AnnouncementBar)
+class AnnouncementBarAdmin(admin.ModelAdmin):
+    list_per_page = 25
+    list_display = ('icon', 'text', 'link_url', 'is_active', 'display_order', 'updated_at')
+    list_editable = ('is_active', 'display_order')
+    list_filter = ('is_active',)
+    search_fields = ('text',)
+    ordering = ('display_order', 'id')
+    fields = ('icon', 'text', 'link_url', 'is_active', 'display_order')
+
+
+@admin.register(Testimonial)
+class TestimonialAdmin(admin.ModelAdmin):
+    list_per_page = 25
+    list_display = ('customer_name', 'city_state', 'garment_purchased', 'star_display', 'image_preview', 'is_active', 'display_order', 'updated_at')
+    list_editable = ('is_active', 'display_order')
+    list_filter = ('is_active', 'rating')
+    search_fields = ('customer_name', 'city_state', 'garment_purchased', 'quote')
+    ordering = ('display_order', 'id')
+    readonly_fields = ('image_preview',)
+    fields = ('customer_name', 'city_state', 'garment_purchased', 'quote', 'rating', 'image', 'image_preview', 'is_active', 'display_order')
+
+    def star_display(self, obj):
+        stars = '★' * obj.rating + '☆' * (5 - obj.rating)
+        return format_html('<span style="color: #F59E0B; font-weight: bold;">{}</span>', stars)
+    star_display.short_description = 'Rating'
+
+    def image_preview(self, obj):
+        if obj.image:
+            return format_html(
+                '<img src="{}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 50%; border: 2px solid #ddd;" />',
+                obj.image.url,
+            )
+        return "—"
+    image_preview.short_description = 'Photo'
+
+    def delete_queryset(self, request, queryset):
+        products = set()
+        for obj in queryset:
+            if hasattr(obj, 'product') and obj.product:
+                products.add(obj.product)
+        super().delete_queryset(request, queryset)
+        for p in products:
+            # Recalculate aggregate rating/count after bulk delete
+            approved = ProductReview.objects.filter(product=p, is_approved=True)
+            count = approved.count()
+            if count > 0:
+                from django.db.models import Avg
+                avg = approved.aggregate(avg=Avg('rating'))['avg'] or 0
+                p.rating = round(avg, 2)
+                p.review_count = count
+            else:
+                p.rating = 0
+                p.review_count = 0
+            p.save(update_fields=['rating', 'review_count'])
+
 
 
 
