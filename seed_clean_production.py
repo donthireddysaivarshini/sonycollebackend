@@ -80,11 +80,23 @@ category_images = {
     "3-piece-dresses": "3pc-sets/maroon-ajrakh-3pc-set.jpg",
     "partywear-dresses": "dresses/crimson-floral-maxi.jpg",
     "sarees": "sarees/bottle-green-maroon-zari-saree.jpg",
+    "lehengas": "dresses/crimson-floral-maxi.jpg",
+    "kids-collections": "kidswear/maroon-pattu-frock.jpg",
     "kids-wear": "kidswear/green-pattu-pavadai.jpg",
     "tops": "frocks/anviksha-olive-anarkali.jpg",
 }
 for slug, img in category_images.items():
     Category.objects.filter(slug=slug).update(image=img)
+
+# Strip any leading '/images/' or '/media/' from all categories
+for cat in Category.objects.all():
+    img_str = str(cat.image or '')
+    if img_str.startswith('/images/'):
+        cat.image = img_str.replace('/images/', '', 1)
+        cat.save(update_fields=['image'])
+    elif img_str.startswith('/media/'):
+        cat.image = img_str.replace('/media/', '', 1)
+        cat.save(update_fields=['image'])
 
 # 7. Products mapping with real images in media/
 products_to_seed = [
@@ -94,7 +106,9 @@ products_to_seed = [
     ("3-Piece Dresses", "Sharanya Maroon Ajrakh 3-Piece Set", "SFK-3PC-01", 2199, 2899, "both", "3pc-sets/maroon-ajrakh-3pc-set.jpg"),
     ("Partywear Dresses", "Aarohi Silk Flared Gown", "SFK-PTY-01", 2499, 3299, "feeding-only", "dresses/crimson-floral-maxi.jpg"),
     ("Sarees", "Kanchivaram Pure Zari Soft Silk Saree", "SFK-SAR-01", 2999, 3999, "none", "sarees/bottle-green-maroon-zari-saree.jpg"),
-    ("Kids Wear", "Aadvik Handloom Pattu Pavadai Set", "SFK-KID-01", 1299, 1699, "none", "kidswear/green-pattu-pavadai.jpg"),
+    ("Lehengas", "Zuri Embroidered Silk Lehenga Set", "SFK-LHG-01", 3499, 4499, "none", "dresses/mauve-anarkali.jpg"),
+    ("Kids Collections", "Aadvik Handloom Pattu Pavadai Set", "SFK-KID-01", 1299, 1699, "none", "kidswear/green-pattu-pavadai.jpg"),
+    ("Kids Wear", "Aadvik Handloom Pattu Pavadai Set", "SFK-KID-02", 1299, 1699, "none", "kidswear/green-pattu-pavadai.jpg"),
     ("Tops", "Diya Pure Cotton Peplum Feeding Top", "SFK-TOP-01", 999, 1399, "both", "frocks/anviksha-olive-anarkali.jpg"),
 ]
 
