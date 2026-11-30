@@ -4,11 +4,11 @@ import django
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
 django.setup()
 
-from catalog.models import Category, Product, ProductVariant, Color, Size, HeroSlide, Testimonial, AnnouncementBar
+from catalog.models import Category, Product, ProductVariant, ProductImage, Color, Size, HeroSlide, Testimonial, AnnouncementBar, HomepageSection, HomepageSectionItem
 from orders.models import Order, ExchangeRequest, ReturnRequest
 from cart.models import Cart, CartItem
 
-print("--- Initializing Clean Production Catalog ---")
+print("--- Initializing Clean Production Catalog With Real Images ---")
 
 # 1. Clean out all orders, exchanges, returns, and carts
 Order.objects.all().delete()
@@ -17,7 +17,7 @@ ReturnRequest.objects.all().delete()
 CartItem.objects.all().delete()
 Cart.objects.all().delete()
 
-# 2. Hero Slide with exact model fields
+# 2. Hero Slide with exact model fields and real banner
 HeroSlide.objects.all().delete()
 HeroSlide.objects.create(
     title="Exclusive Festive & Feeding Kurtis",
@@ -72,21 +72,40 @@ c_maroon, _ = Color.objects.get_or_create(name="Deep Maroon", defaults={"hex_cod
 size_m, _ = Size.objects.get_or_create(name="M", defaults={"order": 2})
 size_l, _ = Size.objects.get_or_create(name="L", defaults={"order": 3})
 
-# 6. Exactly 1 Clean Product per Category
+# 6. Map real category avatar images
+category_images = {
+    "frocks": "frocks/teal-zari-tiered-frock.jpg",
+    "co-ord-sets": "co-ords/crimson-botanical-coord.jpg",
+    "kurti-dupatta": "kurti-dupatta/magenta-ombre-kurti-dupatta.jpg",
+    "3-piece-dresses": "3pc-sets/maroon-ajrakh-3pc-set.jpg",
+    "partywear-dresses": "dresses/crimson-floral-maxi.jpg",
+    "sarees": "sarees/bottle-green-maroon-zari-saree.jpg",
+    "kids-wear": "kidswear/green-pattu-pavadai.jpg",
+    "tops": "frocks/anviksha-olive-anarkali.jpg",
+}
+for slug, img in category_images.items():
+    Category.objects.filter(slug=slug).update(image=img)
+
+# 7. Products mapping with real images in media/
 products_to_seed = [
-    ("Frocks", "Anviksha Flared Tiered Feeding Frock", "SFK-FRK-01", 1899, 2499, "both"),
-    ("Co-ord Sets", "Kavya Botanical Print Co-ord Set", "SFK-CRD-01", 1999, 2599, "both"),
-    ("Kurti + Dupatta", "Meera Ombre Kurti with Dupatta", "SFK-KRT-01", 1799, 2299, "both"),
-    ("3-Piece Dresses", "Sharanya Maroon Ajrakh 3-Piece Set", "SFK-3PC-01", 2199, 2899, "both"),
-    ("Partywear Dresses", "Aarohi Silk Flared Gown", "SFK-PTY-01", 2499, 3299, "feeding-only"),
-    ("Sarees", "Kanchivaram Pure Zari Soft Silk Saree", "SFK-SAR-01", 2999, 3999, "none"),
-    ("Kids Wear", "Aadvik Handloom Pattu Pavadai Set", "SFK-KID-01", 1299, 1699, "none"),
-    ("Tops", "Diya Pure Cotton Peplum Feeding Top", "SFK-TOP-01", 999, 1399, "both"),
+    ("Frocks", "Anviksha Flared Tiered Feeding Frock", "SFK-FRK-01", 1899, 2499, "both", "frocks/teal-zari-tiered-frock.jpg"),
+    ("Co-ord Sets", "Kavya Botanical Print Co-ord Set", "SFK-CRD-01", 1999, 2599, "both", "co-ords/crimson-botanical-coord.jpg"),
+    ("Kurti + Dupatta", "Meera Ombre Kurti with Dupatta", "SFK-KRT-01", 1799, 2299, "both", "kurti-dupatta/magenta-ombre-kurti-dupatta.jpg"),
+    ("3-Piece Dresses", "Sharanya Maroon Ajrakh 3-Piece Set", "SFK-3PC-01", 2199, 2899, "both", "3pc-sets/maroon-ajrakh-3pc-set.jpg"),
+    ("Partywear Dresses", "Aarohi Silk Flared Gown", "SFK-PTY-01", 2499, 3299, "feeding-only", "dresses/crimson-floral-maxi.jpg"),
+    ("Sarees", "Kanchivaram Pure Zari Soft Silk Saree", "SFK-SAR-01", 2999, 3999, "none", "sarees/bottle-green-maroon-zari-saree.jpg"),
+    ("Kids Wear", "Aadvik Handloom Pattu Pavadai Set", "SFK-KID-01", 1299, 1699, "none", "kidswear/green-pattu-pavadai.jpg"),
+    ("Tops", "Diya Pure Cotton Peplum Feeding Top", "SFK-TOP-01", 999, 1399, "both", "frocks/anviksha-olive-anarkali.jpg"),
 ]
 
-for cat_name, title, sku, price, mrp, f_config in products_to_seed:
+# Wipe old products to ensure clean images
+Product.objects.all().delete()
+HomepageSectionItem.objects.all().delete()
+
+created_products = []
+for cat_name, title, sku, price, mrp, f_config, img_file in products_to_seed:
     cat = Category.objects.filter(name=cat_name).first()
-    if cat and not Product.objects.filter(category=cat).exists():
+    if cat:
         p = Product.objects.create(
             title=title,
             slug=sku.lower(),
@@ -98,8 +117,24 @@ for cat_name, title, sku, price, mrp, f_config in products_to_seed:
             description=f"Premium quality handcrafted {cat_name.lower()} tailored for comfort and elegance.",
             fabric="Pure Breathable Cotton",
             is_active=True,
-            is_feeding_collection=True
+            is_feeding_collection=True if f_config in ('both', 'feeding-only') else False,
+            is_handstock=True,
+            is_sarees_collection=True if cat_name == 'Sarees' else False,
+            is_kidswear_collection=True if cat_name == 'Kids Wear' else False,
+            is_new_arrival=True,
+            is_best_seller=True
         )
+        created_products.append(p)
+
+        # Attach real ProductImage
+        ProductImage.objects.create(
+            product=p,
+            image=img_file,
+            clothing_type='Feeding' if f_config in ('both', 'feeding-only') else 'Standard',
+            is_primary=True,
+            order=1
+        )
+
         clothing_types = ['Feeding', 'Non-Feeding'] if f_config == 'both' else (['Feeding'] if f_config == 'feeding-only' else ['Standard'])
         for ct in clothing_types:
             for s in [size_m, size_l]:
@@ -114,11 +149,21 @@ for cat_name, title, sku, price, mrp, f_config in products_to_seed:
                     }
                 )
 
+# Populate Homepage sections with these products
+for section in HomepageSection.objects.all():
+    for order, prod in enumerate(created_products[:6], start=1):
+        HomepageSectionItem.objects.get_or_create(
+            section=section,
+            product=prod,
+            defaults={'display_order': order}
+        )
+
 print("\n" + "=" * 50)
-print(f"Categories: {Category.objects.count()}")
-print(f"Products: {Product.objects.count()}")
+print(f"Categories: {Category.objects.count()} (With real photos)")
+print(f"Products: {Product.objects.count()} (With ProductImage attached)")
+print(f"Product Images: {ProductImage.objects.count()}")
 print(f"Hero Slides: {HeroSlide.objects.count()}")
 print(f"Orders: {Order.objects.count()} (Verified 0)")
 print(f"Exchanges: {ExchangeRequest.objects.count()} (Verified 0)")
 print("=" * 50)
-print("SUCCESS: Clean production catalog initialized successfully!")
+print("SUCCESS: Clean production catalog initialized successfully with real images!")
