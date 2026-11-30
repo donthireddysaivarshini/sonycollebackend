@@ -155,7 +155,7 @@ for section in HomepageSection.objects.all():
         HomepageSectionItem.objects.get_or_create(
             section=section,
             product=prod,
-            defaults={'display_order': order}
+            defaults={'order': order}
         )
 
 print("\n" + "=" * 50)
