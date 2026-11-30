@@ -50,7 +50,12 @@ class CartItemSerializer(serializers.ModelSerializer):
 
     def get_product_image(self, obj) -> str:
         first_img = obj.variant.product.images.first()
-        return first_img.image if first_img else ''
+        if not first_img or not first_img.image:
+            return ''
+        request = self.context.get('request')
+        if request:
+            return request.build_absolute_uri(first_img.image.url)
+        return first_img.image.url
 
     def get_color(self, obj) -> dict:
         color = obj.variant.color
