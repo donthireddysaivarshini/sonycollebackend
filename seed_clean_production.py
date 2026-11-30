@@ -100,16 +100,44 @@ for cat in Category.objects.all():
 
 # 7. Products mapping with real images in media/
 products_to_seed = [
-    ("Frocks", "Anviksha Flared Tiered Feeding Frock", "SFK-FRK-01", 1899, 2499, "both", "frocks/teal-zari-tiered-frock.jpg"),
-    ("Co-ord Sets", "Kavya Botanical Print Co-ord Set", "SFK-CRD-01", 1999, 2599, "both", "co-ords/crimson-botanical-coord.jpg"),
-    ("Kurti + Dupatta", "Meera Ombre Kurti with Dupatta", "SFK-KRT-01", 1799, 2299, "both", "kurti-dupatta/magenta-ombre-kurti-dupatta.jpg"),
-    ("3-Piece Dresses", "Sharanya Maroon Ajrakh 3-Piece Set", "SFK-3PC-01", 2199, 2899, "both", "3pc-sets/maroon-ajrakh-3pc-set.jpg"),
-    ("Partywear Dresses", "Aarohi Silk Flared Gown", "SFK-PTY-01", 2499, 3299, "feeding-only", "dresses/crimson-floral-maxi.jpg"),
-    ("Sarees", "Kanchivaram Pure Zari Soft Silk Saree", "SFK-SAR-01", 2999, 3999, "none", "sarees/bottle-green-maroon-zari-saree.jpg"),
-    ("Lehengas", "Zuri Embroidered Silk Lehenga Set", "SFK-LHG-01", 3499, 4499, "none", "dresses/mauve-anarkali.jpg"),
-    ("Kids Collections", "Aadvik Handloom Pattu Pavadai Set", "SFK-KID-01", 1299, 1699, "none", "kidswear/green-pattu-pavadai.jpg"),
-    ("Kids Wear", "Aadvik Handloom Pattu Pavadai Set", "SFK-KID-02", 1299, 1699, "none", "kidswear/green-pattu-pavadai.jpg"),
-    ("Tops", "Diya Pure Cotton Peplum Feeding Top", "SFK-TOP-01", 999, 1399, "both", "frocks/anviksha-olive-anarkali.jpg"),
+    # Frocks
+    ("Frocks", "Anviksha Flared Tiered Feeding Frock", "SFK-FRK-01", 1899, 2499, "both", "frocks/teal-zari-tiered-frock.jpg", True, True, False, False),
+    ("Frocks", "Terracotta Tiered Pure Cotton Frock", "SFK-FRK-02", 1799, 2299, "both", "frocks/terracotta-tiered-frock.jpg", True, True, False, False),
+    ("Frocks", "Ruby Floral Handblock Tiered Frock", "SFK-FRK-03", 1999, 2599, "both", "dresses/ruby-floral-frock.jpg", True, True, False, False),
+
+    # Co-ord Sets
+    ("Co-ord Sets", "Kavya Botanical Print Co-ord Set", "SFK-CRD-01", 1999, 2599, "both", "co-ords/crimson-botanical-coord.jpg", True, True, False, False),
+    ("Co-ord Sets", "Wine Floral Comfort Cotton Co-ord Set", "SFK-CRD-02", 1899, 2399, "both", "co-ords/wine-floral-coord.jpg", True, True, False, False),
+
+    # Kurti + Dupatta
+    ("Kurti + Dupatta", "Meera Ombre Kurti with Dupatta", "SFK-KRT-01", 1799, 2299, "both", "kurti-dupatta/magenta-ombre-kurti-dupatta.jpg", True, True, False, False),
+    ("Kurti + Dupatta", "Navy Zari Woven Kurti with Silk Dupatta", "SFK-KRT-02", 1899, 2499, "both", "kurti-dupatta/navy-zari-kurti-dupatta.jpg", True, True, False, False),
+
+    # 3-Piece Dresses
+    ("3-Piece Dresses", "Sharanya Maroon Ajrakh 3-Piece Set", "SFK-3PC-01", 2199, 2899, "both", "3pc-sets/maroon-ajrakh-3pc-set.jpg", True, True, False, False),
+    ("3-Piece Dresses", "Indigo Handblock Print 3-Piece Ensemble", "SFK-3PC-02", 2299, 2999, "both", "3pc-sets/indigo-blockprint-3pc-set.jpg", True, True, False, False),
+
+    # Partywear Dresses
+    ("Partywear Dresses", "Aarohi Flared Mulberry Silk Gown", "SFK-PTY-01", 2499, 3299, "feeding-only", "dresses/crimson-floral-maxi.jpg", True, True, False, False),
+    ("Partywear Dresses", "Lavender Pastel Zari Work Gown", "SFK-PTY-02", 2399, 3099, "both", "dresses/lavender-feeding-frock.jpg", True, True, False, False),
+    ("Partywear Dresses", "Rust Kalamkari Printed Ethnic Dress", "SFK-PTY-03", 2199, 2799, "both", "dresses/rust-kalamkari-frock.jpg", True, True, False, False),
+
+    # Sarees
+    ("Sarees", "Kanchivaram Pure Zari Soft Silk Saree", "SFK-SAR-01", 2999, 3999, "none", "sarees/bottle-green-maroon-zari-saree.jpg", False, True, True, False),
+    ("Sarees", "Crimson & Magenta Butti Banarasi Saree", "SFK-SAR-02", 3199, 4199, "none", "sarees/crimson-magenta-butti-saree.jpg", False, True, True, False),
+    ("Sarees", "Emerald Checked Kanchivaram Silk Saree", "SFK-SAR-03", 2899, 3799, "none", "sarees/emerald-checked-kanchivaram-saree.jpg", False, True, True, False),
+    ("Sarees", "Rose Mauve Handloom Kanjeevaram Saree", "SFK-SAR-04", 3399, 4499, "none", "sarees/rose-mauve-kanjeevaram-saree.jpg", False, True, True, False),
+    ("Sarees", "Royal Violet Traditional Paithani Saree", "SFK-SAR-05", 3599, 4699, "none", "sarees/royal-violet-paithani-saree.jpg", False, True, True, False),
+
+    # Lehengas
+    ("Lehengas", "Zuri Mauve Embroidered Flared Lehenga Set", "SFK-LHG-01", 3499, 4499, "none", "dresses/mauve-anarkali.jpg", False, True, False, False),
+    ("Lehengas", "Maroon Ajrakh Heritage Festive Lehenga", "SFK-LHG-02", 3699, 4899, "none", "dresses/maroon-anarkali.jpg", False, True, False, False),
+
+    # Kids Collections
+    ("Kids Collections", "Aadvik Handloom Green Pattu Pavadai Set", "SFK-KID-01", 1299, 1699, "none", "kidswear/green-pattu-pavadai.jpg", False, True, False, True),
+    ("Kids Collections", "Golden Organza Festive Gown for Girls", "SFK-KID-02", 1399, 1799, "none", "kidswear/golden-organza-gown.jpg", False, True, False, True),
+    ("Kids Collections", "Maroon Traditional Pattu Frock", "SFK-KID-03", 1199, 1599, "none", "kidswear/maroon-pattu-frock.jpg", False, True, False, True),
+    ("Kids Collections", "Peacock Silk Traditional Pavadai", "SFK-KID-04", 1499, 1899, "none", "kidswear/peacock-silk-frock.jpg", False, True, False, True),
 ]
 
 # Wipe old products to ensure clean images
@@ -117,7 +145,7 @@ Product.objects.all().delete()
 HomepageSectionItem.objects.all().delete()
 
 created_products = []
-for cat_name, title, sku, price, mrp, f_config, img_file in products_to_seed:
+for cat_name, title, sku, price, mrp, f_config, img_file, is_feed, is_hand, is_sar, is_kid in products_to_seed:
     cat = Category.objects.filter(name=cat_name).first()
     if cat:
         p = Product.objects.create(
@@ -128,13 +156,13 @@ for cat_name, title, sku, price, mrp, f_config, img_file in products_to_seed:
             feeding_config=f_config,
             price=price,
             mrp=mrp,
-            description=f"Premium quality handcrafted {cat_name.lower()} tailored for comfort and elegance.",
+            description=f"Premium quality handcrafted {cat_name.lower()} tailored for comfort and elegance. Made with breathable fine fabric and durable stitching.",
             fabric="Pure Breathable Cotton",
             is_active=True,
-            is_feeding_collection=True if f_config in ('both', 'feeding-only') else False,
-            is_handstock=True,
-            is_sarees_collection=True if cat_name == 'Sarees' else False,
-            is_kidswear_collection=True if cat_name == 'Kids Wear' else False,
+            is_feeding_collection=is_feed,
+            is_handstock=is_hand,
+            is_sarees_collection=is_sar,
+            is_kidswear_collection=is_kid,
             is_new_arrival=True,
             is_best_seller=True
         )
@@ -163,9 +191,19 @@ for cat_name, title, sku, price, mrp, f_config, img_file in products_to_seed:
                     }
                 )
 
-# Populate Homepage sections with these products
+# Populate Homepage sections with matching products
 for section in HomepageSection.objects.all():
-    for order, prod in enumerate(created_products[:6], start=1):
+    matching_prods = created_products
+    if section.section_type == 'feeding_collection':
+        matching_prods = [p for p in created_products if p.is_feeding_collection]
+    elif section.section_type == 'handstock':
+        matching_prods = [p for p in created_products if p.is_handstock]
+    elif section.section_type == 'sarees':
+        matching_prods = [p for p in created_products if p.is_sarees_collection]
+    elif section.section_type == 'kids_wear':
+        matching_prods = [p for p in created_products if p.is_kidswear_collection]
+
+    for order, prod in enumerate(matching_prods[:8], start=1):
         HomepageSectionItem.objects.get_or_create(
             section=section,
             product=prod,
