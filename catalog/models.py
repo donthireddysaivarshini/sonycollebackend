@@ -278,9 +278,9 @@ class ProductVariant(models.Model):
     def save(self, *args, **kwargs):
         if not self.sku:
             clothing_code = (self.clothing_type[:2] if self.clothing_type else 'ST').upper()
-            color_code = (self.color.name[:3] if self.color else 'CLR').upper().replace(' ', '')
-            size_code = self.size.name if self.size else 'STD'
-            prefix = self.product.sku_prefix or 'SKU'
+            color_code = (self.color.name[:3] if self.color_id else 'CLR').upper().replace(' ', '')
+            size_code = self.size.name if self.size_id else 'STD'
+            prefix = self.product.sku_prefix if self.product_id and self.product.sku_prefix else 'SKU'
             base_sku = f"{prefix}-{clothing_code}-{color_code}-{size_code}".replace(' ', '')
             candidate = base_sku
             counter = 1
@@ -288,6 +288,7 @@ class ProductVariant(models.Model):
                 candidate = f"{base_sku}-{counter}"
                 counter += 1
             self.sku = candidate
+        self.full_clean()
         super().save(*args, **kwargs)
 
     @property
@@ -323,10 +324,6 @@ class ProductVariant(models.Model):
             raise ValidationError({
                 'clothing_type': "For standard products with feeding_config='none', clothing_type must be 'Standard'."
             })
-
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        super().save(*args, **kwargs)
 
 
 class HomepageSection(models.Model):

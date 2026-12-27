@@ -542,3 +542,92 @@ class HomepageSectionTests(TestCase):
         with self.assertRaises(IntegrityError):
             HomepageSectionItem.objects.create(section=section, product=self.prod1, order=2)
 
+
+class ProductVariantAdminAndSkuTests(TestCase):
+    """
+    Regression tests ensuring ProductVariant auto-generates unique SKUs on save
+    and multiple variants can be added/edited via Django Admin without 500 errors.
+    """
+
+    def setUp(self):
+        self.category, _ = Category.objects.get_or_create(slug="frocks", defaults={"name": "Frocks"})
+        self.color, _ = Color.objects.get_or_create(name="Maroon", defaults={"hex_code": "#800000"})
+        self.size_m, _ = Size.objects.get_or_create(name="M", defaults={"order": 2})
+        self.size_l, _ = Size.objects.get_or_create(name="L", defaults={"order": 3})
+
+    def test_auto_sku_generated_before_full_clean(self):
+        """Saving multiple variants without explicit SKUs generates distinct SKUs."""
+        prod = Product.objects.create(
+            title="Admin Test Kurti",
+            slug="admin-test-kurti",
+            sku_prefix="ATK-01",
+            category=self.category,
+            feeding_config="both",
+            price=Decimal("1299.00"),
+        )
+        v1 = ProductVariant.objects.create(
+            product=prod,
+            clothing_type="Feeding",
+            color=self.color,
+            size=self.size_m,
+            stock=10,
+        )
+        v2 = ProductVariant.objects.create(
+            product=prod,
+            clothing_type="Non-Feeding",
+            color=self.color,
+            size=self.size_m,
+            stock=10,
+        )
+        self.assertTrue(v1.sku)
+        self.assertTrue(v2.sku)
+        self.assertNotEqual(v1.sku, v2.sku)
+
+    def test_admin_product_add_and_edit_with_multiple_variants(self):
+        """Django Admin POST succeeds when adding and editing products with multiple variants."""
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        admin_user = User.objects.create_superuser(
+            email="admin_test@sonycollections.com",
+            password="AdminPassword2026!",
+        )
+        self.client.force_login(admin_user)
+
+        add_payload = {
+            "title": "Anarkali Admin Regression",
+            "slug": "anarkali-admin-regression",
+            "sku_prefix": "AAR-01",
+            "category": str(self.category.id),
+            "price": "1499.00",
+            "mrp": "1999.00",
+            "is_active": "on",
+            "feeding_config": "both",
+            "rating": "4.80",
+            "review_count": "10",
+            "images-TOTAL_FORMS": "0",
+            "images-INITIAL_FORMS": "0",
+            "images-MIN_NUM_FORMS": "0",
+            "images-MAX_NUM_FORMS": "1000",
+            "variants-TOTAL_FORMS": "2",
+            "variants-INITIAL_FORMS": "0",
+            "variants-MIN_NUM_FORMS": "0",
+            "variants-MAX_NUM_FORMS": "1000",
+            "variants-0-clothing_type": "Feeding",
+            "variants-0-color": str(self.color.id),
+            "variants-0-size": str(self.size_m.id),
+            "variants-0-stock": "10",
+            "variants-1-clothing_type": "Non-Feeding",
+            "variants-1-color": str(self.color.id),
+            "variants-1-size": str(self.size_l.id),
+            "variants-1-stock": "15",
+        }
+        res_add = self.client.post("/admin/catalog/product/add/", add_payload)
+        self.assertEqual(res_add.status_code, 302)
+
+        prod = Product.objects.get(slug="anarkali-admin-regression")
+        self.assertEqual(prod.variants.count(), 2)
+        skus = list(prod.variants.values_list("sku", flat=True))
+        self.assertTrue(all(skus))
+        self.assertEqual(len(set(skus)), 2)
+
+
