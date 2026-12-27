@@ -632,6 +632,7 @@ class OrderCheckoutView(APIView):
                     rzp_order = create_razorpay_order(amount_paise=amount_paise, receipt=order.order_number)
                 except Exception as e:
                     logger.error(f"Razorpay order initialization failed: {e}")
+                    transaction.set_rollback(True)
                     return Response(
                         {
                             'error': f'Razorpay API authentication failed ({e}). Please check that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env are active in your Razorpay Dashboard.',

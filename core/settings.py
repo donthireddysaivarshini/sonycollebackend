@@ -185,7 +185,7 @@ JAZZMIN_SETTINGS = {
     'search_model': ['accounts.CustomUser', 'catalog.Product'],
     'topmenu_links': [
         {'name': 'Home', 'url': 'admin:index', 'permissions': ['auth.view_user']},
-        {'name': 'Storefront', 'url': 'http://localhost:5173', 'new_window': True},
+        {'name': 'Storefront', 'url': os.getenv('FRONTEND_URL', 'https://sonycollections.com'), 'new_window': True},
     ],
     'show_sidebar': True,
     'navigation_expanded': True,

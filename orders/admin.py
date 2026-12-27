@@ -63,8 +63,10 @@ class OrderItemInline(admin.TabularInline):
         if not obj:
             return "-"
         if obj.product:
+            from django.conf import settings
+            frontend_url = getattr(settings, 'FRONTEND_URL', 'https://sonycollections.com').rstrip('/')
             admin_url = f"/admin/catalog/product/{obj.product.id}/change/"
-            store_url = f"http://localhost:5173/product/{obj.product.slug}"
+            store_url = f"{frontend_url}/product/{obj.product.slug}"
             return format_html(
                 '<div style="font-weight: 600; color: #F3F4F6;">{}</div>'
                 '<div style="margin-top: 4px; display: flex; gap: 8px; font-size: 11px;">'

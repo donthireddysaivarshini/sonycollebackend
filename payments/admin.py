@@ -31,11 +31,16 @@ class PaymentTransactionAdmin(admin.ModelAdmin):
         'created_at',
     ]
 
+    def has_add_permission(self, request):
+        return False
+
     def order_link(self, obj):
-        return obj.order.order_number
+        return obj.order.order_number if obj and obj.order_id else '-'
     order_link.short_description = 'Order'
 
     def amount_display(self, obj):
+        if not obj or obj.amount is None:
+            return '-'
         return f"₹{obj.amount:.2f}"
     amount_display.short_description = 'Amount'
 
@@ -85,11 +90,16 @@ class RefundRecordAdmin(admin.ModelAdmin):
     ]
     actions = ['retry_failed_refunds']
 
+    def has_add_permission(self, request):
+        return False
+
     def order_link(self, obj):
-        return obj.order.order_number
+        return obj.order.order_number if obj and obj.order_id else '-'
     order_link.short_description = 'Order'
 
     def amount_display(self, obj):
+        if not obj or obj.amount is None:
+            return '-'
         return f"₹{obj.amount:.2f}"
     amount_display.short_description = 'Amount'
 
