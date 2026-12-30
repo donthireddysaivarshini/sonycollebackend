@@ -106,6 +106,13 @@ class Product(models.Model):
     description = models.TextField(blank=True)
     fabric = models.CharField(max_length=150, blank=True)
     care_instructions = models.TextField(blank=True)
+    display_image = models.ImageField(
+        upload_to='products/display/',
+        blank=True,
+        null=True,
+        verbose_name='Card Display Image',
+        help_text="Optional separate display picture shown only on product cards/lists (e.g. multi-color group collage). Product detail gallery shows only the Product Images below.",
+    )
     size_guide_image = models.ImageField(
         upload_to='size_guides/',
         blank=True,

@@ -630,4 +630,28 @@ class ProductVariantAdminAndSkuTests(TestCase):
         self.assertTrue(all(skus))
         self.assertEqual(len(set(skus)), 2)
 
+    def test_display_image_separate_from_gallery_images(self):
+        """display_image_url exposes the card thumbnail separately from gallery images."""
+        prod = Product.objects.create(
+            title="Collage Card Product",
+            slug="collage-card-product",
+            sku_prefix="CCP-01",
+            category=self.category,
+            feeding_config="both",
+            price=Decimal("1399.00"),
+            display_image="products/display/five-girls.jpg",
+        )
+        ProductImage.objects.create(
+            product=prod,
+            image="products/actual-dress-1.jpg",
+            order=1,
+            is_primary=True,
+        )
+        res = self.client.get(f"/api/catalog/products/{prod.slug}/")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("products/display/five-girls.jpg", data["display_image_url"])
+        self.assertEqual(len(data["images"]), 1)
+        self.assertIn("actual-dress-1.jpg", data["images"][0]["image"])
+
 

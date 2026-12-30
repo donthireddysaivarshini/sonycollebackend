@@ -147,6 +147,7 @@ class ProductAdmin(admin.ModelAdmin):
     )
     search_fields = ('title', 'sku_prefix', 'description', 'fabric')
     prepopulated_fields = {'slug': ('title',)}
+    readonly_fields = ('display_image_preview',)
     inlines = [ProductImageInline, ProductVariantInline]
     ordering = ('-created_at',)
 
@@ -160,6 +161,14 @@ class ProductAdmin(admin.ModelAdmin):
                 'price',
                 'mrp',
                 'is_active',
+            ),
+        }),
+        ('Card Display Picture (Product List Thumbnail)', {
+            'fields': ('display_image', 'display_image_preview'),
+            'description': (
+                "Optional separate display picture shown only on homepage/shop/category product cards "
+                "(e.g. a group/color collage). When clicked, the Product Detail page shows only the "
+                "actual Product Images uploaded below."
             ),
         }),
         ('Feeding Configuration', {
@@ -201,6 +210,15 @@ class ProductAdmin(admin.ModelAdmin):
 
     class Media:
         js = ('catalog/js/product_admin.js',)
+
+    def display_image_preview(self, obj):
+        if obj and obj.display_image:
+            return format_html(
+                '<img src="{}" style="width: 72px; height: 96px; object-fit: cover; border-radius: 6px; border: 1px solid #ddd;" />',
+                obj.display_image.url,
+            )
+        return "—"
+    display_image_preview.short_description = "Current Display Picture"
 
 
 @admin.register(HeroSlide)

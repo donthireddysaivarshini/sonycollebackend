@@ -178,6 +178,7 @@ class ProductSerializer(serializers.ModelSerializer):
     images = ProductImageSerializer(many=True, read_only=True)
     variants = ProductVariantSerializer(many=True, read_only=True)
     reviews = ProductReviewSerializer(source='customer_reviews', many=True, read_only=True)
+    display_image_url = serializers.SerializerMethodField()
     size_guide_image_url = serializers.SerializerMethodField()
     size_guide_text = serializers.SerializerMethodField()
 
@@ -199,6 +200,7 @@ class ProductSerializer(serializers.ModelSerializer):
             'description',
             'fabric',
             'care_instructions',
+            'display_image_url',
             'size_guide_image_url',
             'size_guide_text',
             'is_new_arrival',
@@ -211,6 +213,18 @@ class ProductSerializer(serializers.ModelSerializer):
             'variants',
             'reviews',
         )
+
+    def get_display_image_url(self, obj):
+        if not obj.display_image:
+            return None
+        request = self.context.get('request')
+        if request:
+            return request.build_absolute_uri(obj.display_image.url)
+        url = obj.display_image.url
+        if not url.startswith('http'):
+            clean = url.lstrip('/')
+            return f"/media/{clean}" if not url.startswith('/media/') else url
+        return url
 
     def get_size_guide_image_url(self, obj):
         img = obj.size_guide_image
