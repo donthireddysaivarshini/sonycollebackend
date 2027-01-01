@@ -654,4 +654,27 @@ class ProductVariantAdminAndSkuTests(TestCase):
         self.assertEqual(len(data["images"]), 1)
         self.assertIn("actual-dress-1.jpg", data["images"][0]["image"])
 
+    def test_site_config_preserves_zero_values(self):
+        """Setting shipping_fee=0 and free_shipping_threshold=0 must return 0, not defaults."""
+        from catalog.models import SiteConfig
+        cfg = SiteConfig.get_solo()
+        cfg.shipping_fee = Decimal("0.00")
+        cfg.free_shipping_threshold = Decimal("0.00")
+        cfg.tax_percentage = Decimal("0.00")
+        cfg.save()
+
+        res_cfg = self.client.get("/api/catalog/config/")
+        self.assertEqual(res_cfg.status_code, 200)
+        d = res_cfg.json()
+        self.assertEqual(d["shipping_fee"], 0.0)
+        self.assertEqual(d["free_shipping_threshold"], 0.0)
+        self.assertEqual(d["tax_percentage"], 0.0)
+
+        res_home = self.client.get("/api/catalog/home/")
+        self.assertEqual(res_home.status_code, 200)
+        hd = res_home.json()["site_config"]
+        self.assertEqual(hd["shipping_fee"], 0.0)
+        self.assertEqual(hd["free_shipping_threshold"], 0.0)
+        self.assertEqual(hd["tax_percentage"], 0.0)
+
 

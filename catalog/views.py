@@ -317,13 +317,13 @@ class HomeDataView(APIView):
 
         config = SiteConfig.get_solo()
         site_config_data = {
-            'shipping_fee': float(config.shipping_fee or 99.0),
-            'free_shipping_threshold': float(config.free_shipping_threshold or 1499.0),
-            'shipping_notice': config.shipping_notice or "Free shipping across India on orders above ₹1499",
-            'exchange_window_days': config.exchange_window_days or 7,
-            'max_saved_addresses': config.max_saved_addresses or 3,
+            'shipping_fee': float(config.shipping_fee) if config.shipping_fee is not None else 99.0,
+            'free_shipping_threshold': float(config.free_shipping_threshold) if config.free_shipping_threshold is not None else 1499.0,
+            'shipping_notice': config.shipping_notice if config.shipping_notice is not None else "Free shipping across India on orders above ₹1499",
+            'exchange_window_days': config.exchange_window_days if config.exchange_window_days is not None else 7,
+            'max_saved_addresses': config.max_saved_addresses if config.max_saved_addresses is not None else 3,
             'cod_enabled': False,
-            'tax_percentage': float(config.tax_percentage or 5.0),
+            'tax_percentage': float(config.tax_percentage) if config.tax_percentage is not None else 5.0,
             'is_tax_inclusive': bool(config.is_tax_inclusive),
         }
 
@@ -380,13 +380,13 @@ class SiteConfigView(APIView):
     def get(self, request):
         config = SiteConfig.get_solo()
         return Response({
-            'shipping_fee': float(config.shipping_fee or 99.0),
-            'free_shipping_threshold': float(config.free_shipping_threshold or 1499.0),
-            'shipping_notice': config.shipping_notice or "Free shipping across India on orders above ₹1499",
-            'exchange_window_days': config.exchange_window_days or 7,
-            'max_saved_addresses': config.max_saved_addresses or 3,
+            'shipping_fee': float(config.shipping_fee) if config.shipping_fee is not None else 99.0,
+            'free_shipping_threshold': float(config.free_shipping_threshold) if config.free_shipping_threshold is not None else 1499.0,
+            'shipping_notice': config.shipping_notice if config.shipping_notice is not None else "Free shipping across India on orders above ₹1499",
+            'exchange_window_days': config.exchange_window_days if config.exchange_window_days is not None else 7,
+            'max_saved_addresses': config.max_saved_addresses if config.max_saved_addresses is not None else 3,
             'cod_enabled': False,
-            'tax_percentage': float(config.tax_percentage or 5.0),
+            'tax_percentage': float(config.tax_percentage) if config.tax_percentage is not None else 5.0,
             'is_tax_inclusive': bool(config.is_tax_inclusive),
         })
 
