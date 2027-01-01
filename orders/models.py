@@ -75,7 +75,7 @@ class Order(models.Model):
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100, blank=True, default='')
     phone = models.CharField(max_length=20, db_index=True)
-    email = models.EmailField(max_length=255, db_index=True)
+    email = models.EmailField(max_length=255, blank=True, null=True, default='', db_index=True)
 
     # Delivery Coordinates
     shipping_address = models.CharField(max_length=255)  # House / Flat / Building
